@@ -66,6 +66,17 @@ you type, which keeps the reason set small enough to aggregate in the chart.
 Nothing is saved automatically: the page warns you before you close it with
 unsaved changes, and `Restore loaded decisions` throws away the session.
 
+## Reading real exports
+
+The parser is deliberately forgiving, because database exports are not tidy.
+Citation keys are read as everything up to the first comma, so Scopus keys
+containing spaces (`@ARTICLE{de Zeeuw2026,`) and Web of Science keys that are
+padded and contain colons (`@article{ WOS:001123234500012,`) both survive
+intact and keep all their fields. Quoted values, `@string` macros, `#`
+concatenation, `@comment` blocks, mixed-case field names, and UTF-8, Latin-1 or
+BOM-prefixed files are all handled. Original keys are recorded verbatim in
+`LOG_ingest.csv` and in the report; only normalised keys are used for filenames.
+
 ## Bibtex key conventions
 
 Surnames in CamelCase, up to three authors, then `EtAl`, followed by the year

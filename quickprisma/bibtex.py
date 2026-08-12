@@ -276,6 +276,28 @@ def _read_value(text: str, index: int, strings: dict[str, str]) -> tuple[str, in
     return "".join(parts).strip(), index
 
 
+def _split_entry_key(body: str) -> tuple[str, int]:
+    """Peel the citation key off the front of an entry body.
+
+    Real exports are not tidy. Scopus writes keys containing spaces
+    (`@ARTICLE{de Zeeuw2026,`) and Web of Science pads them and uses colons
+    (`@article{ WOS:001123234500012,`), so the key is everything up to the first
+    comma rather than the first whitespace.
+    """
+    comma = body.find(",")
+    head = body if comma == -1 else body[:comma]
+    key = re.sub(r"\s+", " ", head).strip()
+    cursor = len(body) if comma == -1 else comma + 1
+    if any(char in key for char in "={}"):
+        # No comma after the key (or no key at all): keep the first token as the
+        # key and skip ahead to the first field so the rest still parses.
+        token = re.match(r"\s*(\S*)", body)
+        first_field = re.search(r"[A-Za-z][\w\-.]*\s*=", body)
+        cursor = first_field.start() if first_field else token.end()
+        return token.group(1).strip(), max(cursor, token.end())
+    return key, cursor
+
+
 def parse_string(text: str, source_file: str = "", source_group: str = "",
                  start_order: int = 0) -> list[BibEntry]:
     entries: list[BibEntry] = []
@@ -304,10 +326,7 @@ def parse_string(text: str, source_file: str = "", source_group: str = "",
             index = next_index
             continue
 
-        cursor = 0
-        key_match = re.match(r"\s*([^,\s]*)\s*,?", body)
-        raw_key = key_match.group(1).strip() if key_match else ""
-        cursor = key_match.end() if key_match else 0
+        raw_key, cursor = _split_entry_key(body)
         fields: dict[str, str] = {}
         while cursor < len(body):
             field_match = re.match(r"\s*([A-Za-z][\w\-.]*)\s*=", body[cursor:])

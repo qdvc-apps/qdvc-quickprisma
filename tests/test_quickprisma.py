@@ -116,6 +116,54 @@ class TestBibtex(unittest.TestCase):
         text = "@article{a, author={Smith, A}, title={T}, date={2019-04-02}}"
         self.assertEqual(parse_string(text)[0].year, "2019")
 
+    def test_scopus_keys_containing_spaces_are_read_whole(self):
+        text = ("@ARTICLE{de Zeeuw2026,\n  author = {de Zeeuw, Anneke},\n"
+                "  title = {Platform Labour},\n  journal = {MIS Quarterly},\n"
+                "  year = {2026},\n  doi = {10.1/dz}\n}")
+        parsed = parse_string(text)[0]
+        self.assertEqual(parsed.key, "de Zeeuw2026")
+        self.assertEqual(parsed.title, "Platform Labour")
+        self.assertEqual(parsed.doi, "10.1/dz")
+        self.assertEqual(len(parsed.fields), 5)
+
+    def test_web_of_science_keys_with_colons_and_padding_are_read_whole(self):
+        text = ("@article{ WOS:001123234500012,\n  Author = {Gronlund, Ake},\n"
+                "  Title = {Nordic Government},\n"
+                "  Journal = {EUROPEAN JOURNAL OF INFORMATION SYSTEMS},\n"
+                "  Year = {2019},\n  DOI = {10.1/wos},\n"
+                "  Unique-ID = {{WOS:001123234500012}}\n}")
+        parsed = parse_string(text)[0]
+        self.assertEqual(parsed.key, "WOS:001123234500012")
+        self.assertEqual(parsed.year, "2019")
+        self.assertEqual(parsed.title, "Nordic Government")
+        self.assertEqual(len(parsed.fields), 6)
+
+    def test_awkward_keys_still_normalise_and_deduplicate(self):
+        scopus = ("@ARTICLE{de Zeeuw2026,\n  author = {de Zeeuw, Anneke},\n"
+                  "  title = {Platform Labour},\n  journal = {MIS Quarterly},\n"
+                  "  year = {2026},\n  doi = {10.1/dz},\n"
+                  "  abstract = {An abstract.}\n}")
+        wos = ("@article{ WOS:001123234500012,\n  Author = {de Zeeuw, A.},\n"
+               "  Title = {PLATFORM LABOUR},\n  Journal = {MIS QUARTERLY},\n"
+               "  Year = {2026},\n  DOI = {10.1/DZ}\n}")
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = make_workspace(Path(tmp),
+                                       {"databases": {"scopus.bib": scopus,
+                                                      "wos.bib": wos}})
+            records = deduplicate(list(_collect(workspace)))
+            assign_keys(records, AbbreviationTable.load(workspace.abbreviations_csv),
+                        workspace)
+            kept = [record for record in records if record.status == "kept"]
+            self.assertEqual(len(kept), 1)
+            self.assertEqual(kept[0].original_key, "de Zeeuw2026")
+            self.assertEqual(kept[0].normalised_key, "DeZeeuw2026_MISQ")
+
+    def test_a_missing_comma_after_the_key_still_yields_fields(self):
+        parsed = parse_string("@article{malformed key\n author = {X, Y},\n"
+                              " title = {T}\n}")[0]
+        self.assertEqual(parsed.key, "malformed")
+        self.assertEqual(parsed.title, "T")
+
     def test_roundtrip_to_bibtex_uses_the_new_key(self):
         parsed = parse_string(entry("old", "Smith, A", "T", "2020"))[0]
         self.assertIn("@article{Smith2020_X,", parsed.to_bibtex("Smith2020_X"))
