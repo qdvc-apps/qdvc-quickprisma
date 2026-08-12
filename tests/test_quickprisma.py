@@ -304,15 +304,46 @@ class TestKeyAssignment(unittest.TestCase):
             self.assertEqual([r.normalised_key for r in records],
                              ["Smith2021_EJIS", "JonesSmith2022_MISQ"])
 
-    def test_collision_without_abbreviation_points_at_abbreviations_csv(self):
+    def test_a_missing_abbreviation_does_not_block_disambiguation(self):
         with tempfile.TemporaryDirectory() as tmp:
             bib = (entry("a", "Smith, Anne", "One", "2027", venue="Journal of Odd Things", doi="10.1/a")
                    + entry("b", "Smith, Brian", "Two", "2027", venue="Review of Curious Matters", doi="10.1/b"))
             workspace, records, table = self.build(Path(tmp), bib)
             with self.assertRaises(PipelineStop) as caught:
                 assign_keys(records, table, workspace)
-            self.assertEqual(caught.exception.file_to_edit, workspace.abbreviations_csv)
-            self.assertFalse(workspace.disambiguations_csv.exists())
+            # Sent to disambiguations.csv, not turned away at abbreviations.csv.
+            self.assertEqual(caught.exception.file_to_edit,
+                             workspace.disambiguations_csv)
+            with workspace.disambiguations_csv.open(newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual([row["chosen_key"] for row in rows],
+                             ["Smith2027_a", "Smith2027_b"])
+            self.assertEqual([row["venue"] for row in rows],
+                             ["Journal of Odd Things", "Review of Curious Matters"])
+            detail = "\n".join(caught.exception.detail_lines)
+            self.assertIn("no abbreviation", detail)
+            self.assertIn("abbreviations.csv", detail)   # offered, not required
+
+            records = deduplicate(list(_collect(workspace)))
+            assign_keys(records, table, workspace)
+            self.assertEqual([r.normalised_key for r in records],
+                             ["Smith2027_a", "Smith2027_b"])
+
+    def test_a_mixed_collision_is_also_disambiguated(self):
+        """One record with an abbreviation, one without, sharing a key."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bib = (entry("a", "Smith, Anne", "One", "2027", doi="10.1/a")
+                   + entry("b", "Smith, Brian", "Two", "2027",
+                           venue="Journal of Odd Things", doi="10.1/b"))
+            workspace, records, table = self.build(Path(tmp), bib)
+            with self.assertRaises(PipelineStop) as caught:
+                assign_keys(records, table, workspace)
+            self.assertEqual(caught.exception.file_to_edit,
+                             workspace.disambiguations_csv)
+            records = deduplicate(list(_collect(workspace)))
+            assign_keys(records, table, workspace)
+            self.assertEqual([r.normalised_key for r in records],
+                             ["Smith2027_a", "Smith2027_b"])
 
     def test_collision_with_abbreviations_prefills_disambiguations(self):
         with tempfile.TemporaryDirectory() as tmp:

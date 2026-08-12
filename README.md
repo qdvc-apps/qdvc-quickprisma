@@ -98,19 +98,22 @@ no suffix, which is fine.
 
 ## When two records want the same key
 
-The run stops rather than guessing.
-
-If either colliding record has no venue abbreviation, quickprisma lists the
-venues and asks you to add them to `abbreviations.csv` — a suffix is usually
-enough to tell the two apart.
-
-If both already have abbreviations, quickprisma prefills
+The run stops rather than guessing, and prefills
 `user-manual-data/disambiguations.csv` with one row per colliding record,
-identifying each by authors, year, title, venue and DOI, and proposing
-`..._a` and `..._b`. Edit the `chosen_key` column, or keep the letters — either
-way the next run proceeds. Rows are matched by `record_id`, a fingerprint of the
-DOI (or title, year and first author), so your choices survive re-exports and
+identifying each by authors, year, title, venue and DOI, and proposing `..._a`,
+`..._b` and so on. Edit the `chosen_key` column, or keep the letters — either way
+the next run proceeds. Rows are matched by `record_id`, a fingerprint of the DOI
+(or of title, year and first author), so your choices survive re-exports and
 re-ordered files.
+
+Whether the colliding records have venue abbreviations makes no difference to
+this: an absent abbreviation never blocks disambiguation. The error does mark
+which venues had no abbreviation, since adding them to `abbreviations.csv` will
+often separate the keys on its own and is worth considering — but it is an
+option, not a prerequisite.
+
+If two `chosen_key` values are identical, you get an error naming the clashing
+`record_id`s rather than the same prefill prompt on every future run.
 
 ## Duplicate detection
 

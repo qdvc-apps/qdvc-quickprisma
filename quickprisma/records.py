@@ -268,37 +268,22 @@ def assign_keys(records: list[Record], abbreviations: AbbreviationTable,
             "Cannot normalise keys: two chosen_key values in disambiguations.csv "
             "are identical", lines, workspace.disambiguations_csv)
 
-    # Case 1: at least one colliding record has no abbreviation to work with.
-    missing_abbreviation = [group for group in collisions
-                            if any(not record.abbreviation for record in group)]
-    if missing_abbreviation:
-        lines: list[str] = []
-        for group in missing_abbreviation:
-            lines.append(f"Key collision on '{group[0].normalised_key}':")
-            for record in group:
-                venue = record.venue or "(no journal/booktitle field)"
-                marker = "no abbreviation" if not record.abbreviation \
-                    else f"abbreviation {record.abbreviation}"
-                lines.append(f"    - {record.source_file} :: {record.original_key}")
-                lines.append(f"      venue: {venue}  [{marker}]")
-                lines.append(f"      title: {record.entry.title[:96]}")
-            lines.append("")
-        lines.append("Add the venue(s) above to abbreviations.csv so the keys can")
-        lines.append("be told apart, then run this action again.")
-        raise PipelineStop(
-            "Cannot normalise keys: colliding records without a venue abbreviation",
-            lines, workspace.abbreviations_csv)
-
-    # Case 2: everything has an abbreviation, so the user must pick keys.
+    # Whatever the reason for the clash, the user picks the keys. A missing venue
+    # abbreviation is not a blocker; it is just mentioned as another way out.
     additions: list[dict[str, str]] = []
-    lines = []
+    lines: list[str] = []
+    any_missing_abbreviation = False
     for group in collisions:
         base = group[0].normalised_key
         lines.append(f"Key collision on '{base}':")
         for index, record in enumerate(group):
             proposed = f"{base}_{_suffix(index)}"
+            venue = record.venue or "(no journal/booktitle field)"
+            marker = record.abbreviation or "no abbreviation"
+            any_missing_abbreviation |= not record.abbreviation
             lines.append(f"    - {record.source_file} :: {record.original_key}"
                          f"  ->  {proposed}")
+            lines.append(f"      {venue}  [{marker}]")
             additions.append({
                 "record_id": record.record_id,
                 "proposed_key": proposed,
@@ -316,6 +301,10 @@ def assign_keys(records: list[Record], abbreviations: AbbreviationTable,
     lines.append("disambiguations.csv now holds a prefilled row per colliding")
     lines.append("record. Edit the chosen_key column (keeping the _a / _b suffixes")
     lines.append("is fine), then run this action again.")
+    if any_missing_abbreviation:
+        lines.append("")
+        lines.append("Alternatively, adding the venue(s) marked 'no abbreviation'")
+        lines.append("above to abbreviations.csv may separate the keys on its own.")
     raise PipelineStop(
         "Cannot normalise keys: duplicate keys need a decision from you",
         lines, workspace.disambiguations_csv)
