@@ -103,11 +103,22 @@ re-ordered files.
 
 ## Duplicate detection
 
-A shared DOI first, then a shared normalised title and year, then title alone
-when the year is missing (switch that last one off in `config.yml`). The first
-occurrence is kept, searching `databases/` before `other/` and alphabetically
-within each; `LOG_ingest.csv` records which record each duplicate lost out to
-and on what basis.
+Deduplication happens before keys are normalised, so a record that loses its
+group never gets a normalised key and never reaches the screening pages.
+
+Two entries are duplicates if and only if they carry the same DOI (compared
+case-insensitively, with `https://doi.org/` and `doi:` prefixes stripped).
+Entries without a DOI are never merged, even if their titles match — they are
+all kept, and `LOG_ingest.csv` says how many of them there were.
+
+Within a group of duplicates, the record with an abstract wins. If that does not
+settle it — none have an abstract, or several do — the record with the most
+populated fields wins, and failing that the one encountered first, searching
+`databases/` before `other/` and alphabetically within each. The winner is not
+necessarily the first occurrence, so `LOG_ingest.csv` records
+`duplicate_group_size`, `has_abstract`, `field_count` and a `kept_because`
+explanation for each survivor, alongside the original key each duplicate lost
+out to.
 
 ## Tests
 

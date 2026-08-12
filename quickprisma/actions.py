@@ -24,7 +24,8 @@ Logger = Callable[[str], None]
 
 INGEST_LOG_COLUMNS = [
     "order", "source_group", "source_file", "original_key", "record_id", "status",
-    "duplicate_of_original_key", "duplicate_match_basis", "normalised_key",
+    "duplicate_of_original_key", "duplicate_match_basis", "duplicate_group_size",
+    "kept_because", "has_abstract", "field_count", "normalised_key",
     "abbreviation", "venue", "year", "doi", "title",
 ]
 UNDERLYING_COLUMNS = ["bibtex_key", "citation_apa7", "abstract"]
@@ -74,11 +75,15 @@ def build_pipeline(workspace: Workspace, log: Logger) -> list[Record]:
         raise PipelineStop("The .bib files contain no entries",
                            ["Every file parsed, but no @article/@inproceedings/... "
                             "entries were found."], workspace.ingest_dir)
-    title_only = bool(workspace.setting("dedupe.title_only_when_year_missing", True))
-    records = deduplicate(entries, title_only_when_year_missing=title_only)
+    records = deduplicate(entries)
     abbreviations = AbbreviationTable.load(workspace.abbreviations_csv)
-    log(f"{len(entries)} entries · {sum(1 for r in records if r.status == 'duplicate')}"
-        f" duplicates · {len(abbreviations)} venue abbreviations loaded")
+    duplicates = sum(1 for record in records if record.status == "duplicate")
+    without_doi = sum(1 for record in records if not record.entry.doi)
+    log(f"{len(entries)} entries · {duplicates} duplicates (matched on DOI) · "
+        f"{len(abbreviations)} venue abbreviations loaded")
+    if without_doi:
+        log(f"{without_doi} entries carry no DOI, so they cannot be matched to a "
+            f"duplicate and were all kept.")
     assign_keys(records, abbreviations, workspace)
     return records
 
@@ -127,6 +132,11 @@ def action_ingest(workspace: Workspace, log: Logger) -> None:
             "duplicate_of_original_key": (f"{original.source_file} :: "
                                           f"{original.original_key}") if original else "",
             "duplicate_match_basis": record.match_basis,
+            "duplicate_group_size": record.duplicate_group_size,
+            "kept_because": record.selection_basis,
+            "has_abstract": "yes" if record.entry.abstract.strip() else "no",
+            "field_count": sum(1 for value in record.entry.fields.values()
+                               if str(value).strip()),
             "normalised_key": record.normalised_key if record.status == "kept" else "",
             "abbreviation": record.abbreviation,
             "venue": record.venue,

@@ -36,7 +36,9 @@ class Record:
     record_id: str
     status: str = "kept"            # kept | duplicate
     duplicate_of: str = ""          # record_id of the retained record
-    match_basis: str = ""           # doi | title+year | title
+    match_basis: str = ""           # doi (the only basis for duplication)
+    selection_basis: str = ""       # why this record won its duplicate group
+    duplicate_group_size: int = 1
     normalised_key: str = ""
     abbreviation: str = ""
     venue: str = ""
@@ -61,7 +63,7 @@ def _normalise_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", folded)
 
 
-def _record_id(entry: BibEntry) -> str:
+def _fingerprint(entry: BibEntry) -> str:
     doi = entry.doi.lower()
     if doi:
         basis = f"doi:{doi}"
@@ -72,6 +74,23 @@ def _record_id(entry: BibEntry) -> str:
             author_stem(entry.get("author"), entry.get("editor")).lower(),
         ])
     return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:10]
+
+
+def _record_id(entry: BibEntry, taken: set[str]) -> str:
+    """A stable per-record fingerprint, used to key disambiguations.csv.
+
+    Records that share a DOI share a fingerprint, which is exactly what we want
+    while deduplicating. Two DOI-less records can also collide (same title, year
+    and authors) but are no longer merged, so a suffix keeps their ids distinct.
+    """
+    base = _fingerprint(entry)
+    if base not in taken:
+        return base
+    for suffix in range(2, 1000):
+        candidate = f"{base}-{suffix}"
+        if candidate not in taken:
+            return candidate
+    raise RuntimeError("could not allocate a unique record id")
 
 
 def bib_files(workspace: Workspace) -> list[tuple[Path, str]]:
@@ -94,40 +113,62 @@ def collect_entries(workspace: Workspace) -> list[BibEntry]:
     return entries
 
 
-def deduplicate(entries: list[BibEntry], title_only_when_year_missing: bool = True
-                ) -> list[Record]:
+def _field_count(entry: BibEntry) -> int:
+    return sum(1 for value in entry.fields.values() if str(value).strip())
+
+
+def _has_abstract(entry: BibEntry) -> bool:
+    return bool(entry.abstract.strip())
+
+
+def deduplicate(entries: list[BibEntry]) -> list[Record]:
+    """Group by DOI and keep the richest record of each group.
+
+    Two entries are duplicates if and only if they carry the same DOI. Within a
+    group the record that has an abstract wins; if that does not settle it (none
+    have one, or several do) the record with the most populated fields wins, and
+    failing that the one encountered first.
+    """
+    taken: set[str] = set()
     records: list[Record] = []
-    by_doi: dict[str, Record] = {}
-    by_title_year: dict[tuple[str, str], Record] = {}
-    by_title: dict[str, Record] = {}
-
     for entry in entries:
-        record = Record(entry=entry, record_id=_record_id(entry))
-        doi = entry.doi.lower()
-        title = _normalise_title(entry.title)
-        year = entry.year
+        record_id = _record_id(entry, taken)
+        taken.add(record_id)
+        records.append(Record(entry=entry, record_id=record_id))
 
-        original: Record | None = None
-        basis = ""
-        if doi and doi in by_doi:
-            original, basis = by_doi[doi], "doi"
-        elif title and (title, year) in by_title_year:
-            original, basis = by_title_year[(title, year)], "title+year"
-        elif (title and not year and title_only_when_year_missing
-                and title in by_title):
-            original, basis = by_title[title], "title"
+    groups: dict[str, list[Record]] = {}
+    for record in records:
+        doi = record.entry.doi.lower()
+        if doi:
+            groups.setdefault(doi, []).append(record)
 
-        if original is not None:
-            record.status = "duplicate"
-            record.duplicate_of = original.record_id
-            record.match_basis = basis
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        with_abstract = [record for record in group if _has_abstract(record.entry)]
+        winner = min(group, key=lambda record: (
+            not _has_abstract(record.entry),
+            -_field_count(record.entry),
+            record.entry.order,
+        ))
+        if len(with_abstract) == 1:
+            basis = "only record in the group with an abstract"
         else:
-            if doi:
-                by_doi[doi] = record
-            if title:
-                by_title_year.setdefault((title, year), record)
-                by_title.setdefault(title, record)
-        records.append(record)
+            counted = _field_count(winner.entry)
+            qualifier = "with an abstract " if with_abstract else ""
+            basis = f"most fields {qualifier}({counted})"
+            if sum(1 for record in group
+                   if _field_count(record.entry) == counted
+                   and _has_abstract(record.entry) == _has_abstract(winner.entry)) > 1:
+                basis += ", first occurrence"
+        winner.selection_basis = basis
+        for record in group:
+            record.duplicate_group_size = len(group)
+            if record is winner:
+                continue
+            record.status = "duplicate"
+            record.duplicate_of = winner.record_id
+            record.match_basis = "doi"
     return records
 
 
@@ -206,6 +247,26 @@ def assign_keys(records: list[Record], abbreviations: AbbreviationTable,
     collisions = [group for group in groups.values() if len(group) > 1]
     if not collisions:
         return
+
+    # If the user's own chosen_key values clash, say so plainly rather than
+    # prefilling the same rows again and stopping on every future run.
+    hand_picked = [group for group in collisions
+                   if all(record.key_source == "disambiguations.csv"
+                          for record in group)]
+    if hand_picked:
+        lines = []
+        for group in hand_picked:
+            lines.append(f"'{group[0].normalised_key}' was chosen for "
+                         f"{len(group)} different records:")
+            for record in group:
+                lines.append(f"    - record_id {record.record_id}  "
+                             f"{record.source_file} :: {record.original_key}")
+            lines.append("")
+        lines.append("Give each of these rows a different chosen_key in")
+        lines.append("disambiguations.csv, then run this action again.")
+        raise PipelineStop(
+            "Cannot normalise keys: two chosen_key values in disambiguations.csv "
+            "are identical", lines, workspace.disambiguations_csv)
 
     # Case 1: at least one colliding record has no abbreviation to work with.
     missing_abbreviation = [group for group in collisions

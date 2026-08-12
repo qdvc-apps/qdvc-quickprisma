@@ -8,16 +8,24 @@ const check = (n, c, x = "") => { console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ?
 const click = el => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
 check("no load errors", errors.length === 0, errors.join(";"));
-check("every original record has a row", $$("table.fate tbody tr").length === 10, String($$("table.fate tbody tr").length));
-check("row count label", /10 of 10 rows/.test($("#fate-count").textContent), $("#fate-count").textContent);
+const all = $$("table.fate tbody tr");
+const tally = f => all.filter(r => r.dataset.fate === f).length;
+check("the table has rows", all.length > 0, String(all.length));
+check("row count label matches the table",
+  $("#fate-count").textContent === `${all.length} of ${all.length} rows`,
+  $("#fate-count").textContent);
 check("flow tab visible first", !$("#tab-flow").hidden && $("#tab-prisma").hidden);
 click($$(".tabs button")[1]);
 check("chart tab switches", $("#tab-flow").hidden && !$("#tab-prisma").hidden);
 check("chart has stages", $$(".prisma .stage").length === 3, String($$(".prisma .stage").length));
 $("#fate-filter").value = "included"; $("#fate-filter").dispatchEvent(new window.Event("change"));
-check("filter to included", $$("table.fate tbody tr:not(.hidden)").length === 4, String($$("table.fate tbody tr:not(.hidden)").length));
+check("filter to included",
+  $$("table.fate tbody tr:not(.hidden)").length === tally("included"),
+  `${$$("table.fate tbody tr:not(.hidden)").length} vs ${tally("included")}`);
 $("#fate-filter").value = "duplicate"; $("#fate-filter").dispatchEvent(new window.Event("change"));
-check("filter to duplicates", $$("table.fate tbody tr:not(.hidden)").length === 1);
+check("filter to duplicates",
+  $$("table.fate tbody tr:not(.hidden)").length === tally("duplicate")
+  && tally("duplicate") > 0, String(tally("duplicate")));
 $("#fate-filter").value = "all"; $("#fate-filter").dispatchEvent(new window.Event("change"));
 $("#fate-search").value = "orlikowski"; $("#fate-search").dispatchEvent(new window.Event("input"));
 check("search narrows rows", $$("table.fate tbody tr:not(.hidden)").length === 1);

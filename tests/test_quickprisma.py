@@ -160,31 +160,84 @@ class TestAbbreviations(unittest.TestCase):
 
 
 class TestDeduplication(unittest.TestCase):
-    def test_shared_doi_wins_over_differing_titles(self):
+    def test_a_shared_doi_is_the_only_thing_that_merges_records(self):
         entries = parse_string(entry("a", "Smith, A", "A Title", "2020", doi="10.1/x"))
         entries += parse_string(entry("b", "Smith, A", "A title, reformatted", "2020",
                                      doi="10.1/X"))
         records = deduplicate(entries)
-        self.assertEqual([record.status for record in records],
-                         ["kept", "duplicate"])
+        self.assertEqual([record.status for record in records], ["kept", "duplicate"])
         self.assertEqual(records[1].match_basis, "doi")
         self.assertEqual(records[1].duplicate_of, records[0].record_id)
 
-    def test_title_and_year_catch_records_without_dois(self):
+    def test_matching_titles_without_dois_are_kept_apart(self):
         entries = parse_string(entry("a", "Smith, A", "The Same Paper", "2020"))
         entries += parse_string(entry("b", "Smith, A", "the same paper!", "2020"))
-        entries += parse_string(entry("c", "Smith, A", "The Same Paper", "2021"))
+        entries += parse_string(entry("c", "Smith, A", "The Same Paper", "2020",
+                                     doi="10.1/x"))
         records = deduplicate(entries)
-        self.assertEqual([record.status for record in records],
-                         ["kept", "duplicate", "kept"])
-        self.assertEqual(records[1].match_basis, "title+year")
+        self.assertTrue(all(record.status == "kept" for record in records))
 
-    def test_first_occurrence_is_the_one_retained(self):
-        entries = parse_string(entry("first", "Smith, A", "T", "2020", doi="10.1/x"))
-        entries += parse_string(entry("second", "Smith, A", "T", "2020", doi="10.1/x"))
-        records = deduplicate(entries)
-        self.assertEqual(records[0].original_key, "first")
-        self.assertEqual(records[0].status, "kept")
+    def test_dois_without_entries_get_distinct_record_ids(self):
+        text = (entry("a", "Smith, A", "The Same Paper", "2020")
+                + entry("b", "Smith, A", "The Same Paper", "2020"))
+        records = deduplicate(parse_string(text))
+        self.assertEqual(len({record.record_id for record in records}), 2)
+
+    def test_the_record_with_an_abstract_wins_even_when_it_comes_second(self):
+        lean = ("@article{lean, author={Smith, A}, title={T}, year={2020}, "
+                "journal={MIS Quarterly}, volume={1}, pages={1--9}, doi={10.1/x}}\n")
+        rich = ("@article{rich, author={Smith, A}, title={T}, year={2020}, "
+                "doi={10.1/x}, abstract={The abstract.}}\n")
+        records = deduplicate(parse_string(lean + rich))
+        winner = [record for record in records if record.status == "kept"][0]
+        self.assertEqual(winner.original_key, "rich")
+        self.assertIn("abstract", winner.selection_basis)
+        self.assertEqual(records[0].duplicate_of, winner.record_id)
+        self.assertEqual(winner.duplicate_group_size, 2)
+
+    def test_field_count_breaks_the_tie_when_no_one_has_an_abstract(self):
+        thin = "@article{thin, author={Smith, A}, title={T}, doi={10.1/x}}\n"
+        fat = ("@article{fat, author={Smith, A}, title={T}, year={2020}, "
+               "journal={MIS Quarterly}, volume={1}, number={2}, pages={1--9}, "
+               "doi={10.1/x}}\n")
+        records = deduplicate(parse_string(thin + fat))
+        winner = [record for record in records if record.status == "kept"][0]
+        self.assertEqual(winner.original_key, "fat")
+        self.assertIn("most fields", winner.selection_basis)
+
+    def test_field_count_breaks_the_tie_when_several_have_abstracts(self):
+        one = ("@article{one, author={Smith, A}, title={T}, doi={10.1/x}, "
+               "abstract={A.}}\n")
+        two = ("@article{two, author={Smith, A}, title={T}, year={2020}, "
+               "journal={MIS Quarterly}, doi={10.1/x}, abstract={A.}}\n")
+        records = deduplicate(parse_string(one + two))
+        winner = [record for record in records if record.status == "kept"][0]
+        self.assertEqual(winner.original_key, "two")
+        self.assertIn("most fields with an abstract", winner.selection_basis)
+
+    def test_first_occurrence_settles_an_exact_tie(self):
+        text = (entry("first", "Smith, A", "T", "2020", doi="10.1/x")
+                + entry("second", "Smith, A", "T", "2020", doi="10.1/x"))
+        records = deduplicate(parse_string(text))
+        winner = [record for record in records if record.status == "kept"][0]
+        self.assertEqual(winner.original_key, "first")
+        self.assertIn("first occurrence", winner.selection_basis)
+
+    def test_deduplication_precedes_key_normalisation(self):
+        """The loser of a duplicate group never gets a normalised key at all."""
+        with tempfile.TemporaryDirectory() as tmp:
+            lean = ("@article{lean, author={Smith, Anne}, title={T}, year={2021}, "
+                    "journal={European Journal of Information Systems}, doi={10.1/x}}\n")
+            rich = ("@article{rich, author={Smith, Anne}, title={T}, year={2021}, "
+                    "journal={European Journal of Information Systems}, doi={10.1/x}, "
+                    "abstract={The abstract.}}\n")
+            workspace = make_workspace(Path(tmp), {"databases": {"a.bib": lean + rich}})
+            records = deduplicate(list(_collect(workspace)))
+            assign_keys(records, AbbreviationTable.load(workspace.abbreviations_csv),
+                        workspace)
+            self.assertEqual([record.normalised_key for record in records],
+                             ["", "Smith2021_EJIS"])
+            self.assertFalse(workspace.disambiguations_csv.exists())
 
 
 class TestKeyAssignment(unittest.TestCase):

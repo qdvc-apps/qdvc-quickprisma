@@ -26,22 +26,30 @@ function type(el, value) {
 }
 
 const rows = $$("#rows tr.row");
+// The page may arrive with decisions pre-loaded from CSV, so every expectation
+// below is relative to the state we find rather than assuming a blank slate.
+const initial = rows.map(row => row.dataset.decision || "");
+const baseline = {
+  included: initial.filter(d => d === "INCLUDE").length,
+  excluded: initial.filter(d => d === "EXCLUDE").length,
+};
 check("rows rendered", rows.length > 0, `got ${rows.length}`);
 check("no jsdom errors on load", errors.length === 0, errors.join("; "));
 check("sparkline has one tick per row", $$("#spark button").length === rows.length);
 check("citation contains a monospaced DOI",
   $$(".citation code.doi").length > 0);
-check("panels start hidden", $$(".exclude-panel:not([hidden])").length === 0);
+check("reason panels open only for pre-loaded exclusions",
+  rows.every((row, i) => row.querySelector(".exclude-panel").hidden === (initial[i] !== "EXCLUDE")));
 
-// include the first record
-const first = rows[0];
+// include a record that is not already included
+const first = rows[initial.findIndex(d => d !== "INCLUDE")];
 click(first.querySelector('.pick[data-value="INCLUDE"]'));
 check("include sets row state", first.dataset.decision === "INCLUDE");
 check("include marks the button pressed",
   first.querySelector('.pick[data-value="INCLUDE"]').getAttribute("aria-pressed") === "true");
 
-// exclude the second record and give a reason
-const second = rows[1];
+// exclude another record and give a reason
+const second = rows.find(row => row !== first);
 click(second.querySelector('.pick[data-value="EXCLUDE"]'));
 check("exclude reveals the reason panel", !second.querySelector(".exclude-panel").hidden);
 check("missing reason is flagged",
@@ -53,7 +61,7 @@ check("reason clears the flag",
   !second.querySelector(".exclude-panel input").classList.contains("missing"));
 
 // the reason should now be offered as a suggestion on another row
-const third = rows[2];
+const third = rows.find(row => row !== first && row !== second);
 click(third.querySelector('.pick[data-value="EXCLUDE"]'));
 const thirdInput = third.querySelector(".exclude-panel input");
 type(thirdInput, "Not");
@@ -63,14 +71,19 @@ check("existing reasons are suggested", options.includes("Not peer reviewed"),
   JSON.stringify(options));
 
 // tally
-check("tally counts decisions", /1<\/b> included/.test($("#tally").innerHTML)
-  && /2<\/b> excluded/.test($("#tally").innerHTML), $("#tally").innerHTML);
+const tally = $("#tally").innerHTML;
+const shown = [...tally.matchAll(/<b>(\d+)<\/b>/g)].map(m => Number(m[1]));
+check("tally accounts for every row", shown[0] + shown[1] + shown[2] === rows.length, tally);
+check("tally reflects the edits just made",
+  shown[1] === $$('#rows tr.row[data-decision="EXCLUDE"]').length
+  && shown[0] === $$('#rows tr.row[data-decision="INCLUDE"]').length, tally);
 
 // filters
 $("#filter").value = "included";
 $("#filter").dispatchEvent(new window.Event("change"));
 check("filter hides other rows",
-  $$("#rows tr.row:not(.hidden)").length === 1);
+  $$("#rows tr.row:not(.hidden)").length
+    === $$('#rows tr.row[data-decision="INCLUDE"]').length);
 $("#filter").value = "all";
 $("#filter").dispatchEvent(new window.Event("change"));
 type($("#search"), "zzzznothing");
@@ -82,7 +95,7 @@ const csv = window.buildCsv();
 const lines = csv.trim().split("\n");
 check("csv has a header plus one line per record", lines.length === rows.length + 1,
   `${lines.length} vs ${rows.length + 1}`);
-check("csv records the exclusion reason", csv.includes("Not peer reviewed"), lines[2]);
+check("csv records the exclusion reason", csv.includes("Not peer reviewed"));
 
 // classification + quotes (screening page only)
 const config = JSON.parse($("#qp-config").textContent);
@@ -110,15 +123,20 @@ if (config.features.quotes) {
 // keyboard
 doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "j", bubbles: true }));
 check("j focuses a row", $$("#rows tr.focused").length === 1);
+const focused = $("#rows tr.focused");
+const pressedPick = focused.querySelector('.pick[aria-pressed="true"]');
+if (pressedPick) click(pressedPick);   // clear it so the keypress is not a toggle-off
+check("clearing a decision empties the row state", !focused.dataset.decision);
 doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e", bubbles: true }));
-check("e excludes the focused row",
-  $("#rows tr.focused").dataset.decision === "EXCLUDE");
+check("e excludes the focused row", focused.dataset.decision === "EXCLUDE");
+doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "i", bubbles: true }));
+check("i includes the focused row", focused.dataset.decision === "INCLUDE");
 
 // reset
 window.confirm = () => true;
 click($("#reset"));
 check("reset restores the loaded state",
-  $$("#rows tr.row").every(row => !row.dataset.decision || row.dataset.decision === ""),
-  $$("#rows tr.row").map(r => r.dataset.decision).join(","));
+  rows.every((row, i) => (row.dataset.decision || "") === initial[i]),
+  rows.map(r => r.dataset.decision || "-").join(","));
 check("reset button disabled when clean", $("#reset").disabled);
 check("still no jsdom errors", errors.length === 0, errors.join("; "));

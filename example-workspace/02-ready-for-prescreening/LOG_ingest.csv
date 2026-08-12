@@ -1,0 +1,12 @@
+order,source_group,source_file,original_key,record_id,status,duplicate_of_original_key,duplicate_match_basis,duplicate_group_size,kept_because,has_abstract,field_count,normalised_key,abbreviation,venue,year,doi,title
+1,databases,scopus.bib,hirschheim1994realizing,e3c1500331,kept,,,2,only record in the group with an abstract,yes,9,HirschheimKlein1994_MISQ,MISQ,MIS Quarterly,1994,10.2307/249611,Realizing Emancipatory Principles in Information Systems Development: The Case for ETHICS
+2,databases,scopus.bib,burtonjones2013,ec10f6d2d2,kept,,,1,,yes,9,BurtonJonesGrange2013_ISR,ISR,Information Systems Research,2013,10.1287/isre.1120.0444,From Use to Effective Use: A Representation Theory Perspective
+3,databases,scopus.bib,gronlund2019,6b927bef02,dropped as duplicate,wos.bib :: GRONLUND2019b,doi,2,,no,8,,,,2019,10.1080/0960085X.2019.1234567,Digital Government Capability: A Nordic Comparison
+4,databases,scopus.bib,wang2023icis,dedecda553,kept,,,1,,yes,5,WangSmithZhang2023_ICIS,ICIS,Proceedings of the International Conference on Information Systems,2023,,Algorithmic Management and Worker Voice
+5,databases,scopus.bib,wang2024icis,6bcbea34d2,kept,,,1,,yes,5,WangEtAl2024_ICIS,ICIS,ICIS Proceedings,2024,,Contesting the Algorithm: Four Repertoires of Resistance
+6,databases,wos.bib,HIRSCHHEIM1994,e3c1500331-2,dropped as duplicate,scopus.bib :: hirschheim1994realizing,doi,2,,no,7,,,,1994,10.2307/249611,Realizing emancipatory principles in information systems development: The case for ETHICS
+7,databases,wos.bib,obrien2020,60be18d9b0,kept,,,1,,yes,9,OBrienVanDerMeer2020_EJIS,EJIS,European Journal of Information Systems,2020,10.1080/0960085X.2020.7654321,Institutional Work in Platform Ecosystems
+8,databases,wos.bib,mueller2021,81269f894b,kept,,,1,,no,8,MuellerEtAl2021_MISQ,MISQ,Management Information Systems Quarterly,2021,10.25300/MISQ/2021/15901,Data Spaces as Infrastructure: A Research Agenda
+9,databases,wos.bib,GRONLUND2019b,6b927bef02-2,kept,,,2,only record in the group with an abstract,yes,10,GroenlundSoendergaard2019_EJIS,EJIS,European Journal of Information Systems,2019,10.1080/0960085X.2019.1234567,Digital government capability: A Nordic comparison
+10,other,citation-chasing.bib,orlikowski1992,af1e8167db,kept,,,1,,yes,9,Orlikowski1992_OrgSci,OrgSci,Organization Science,1992,10.1287/orsc.3.3.398,The Duality of Technology: Rethinking the Concept of Technology in Organizations
+11,other,citation-chasing.bib,nguyen2022,39e0f07241,kept,,,1,,no,4,Nguyen2022,,,2022,,Governing Open Data Ecosystems

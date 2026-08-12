@@ -34,11 +34,9 @@ review:
   databases_label: Databases
   other_label: Other sources
 
-dedupe:
-  # Records are matched on DOI first, then on normalised title + year.
-  match_on: [doi, title_year]
-  # Also treat a shared normalised title as a duplicate when the year is absent.
-  title_only_when_year_missing: true
+# Deduplication runs before key normalisation. Two entries are duplicates if and
+# only if they share a DOI; the one with an abstract wins, then the one with the
+# most fields. Entries without a DOI are never treated as duplicates.
 """
 
 
