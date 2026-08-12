@@ -101,6 +101,8 @@ input, select, textarea { font: inherit; color: inherit; }
 /* ---------- table ---------- */
 main { padding: 22px 26px 60vh; }
 table.records { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.records col.col-spine { width: 58px; }
+table.records col.col-decision { width: 356px; }
 table.records thead th {
   position: sticky; top: 96px; z-index: 20;
   background: var(--paper);
@@ -116,7 +118,7 @@ tr.row.hidden { display: none; }
 
 /* spine: the signature element */
 td.spine {
-  width: 62px; padding: 16px 0 16px 14px;
+  padding: 16px 0 16px 14px;
   font-family: var(--mono); font-size: 12px; color: var(--ink-faint);
 }
 td.spine .rail {
@@ -159,7 +161,7 @@ code.doi, .mono { font-family: var(--mono); font-size: 13px; }
 }
 
 /* ---------- decision column ---------- */
-td.decision { width: 356px; border-left: 1px solid var(--rule); }
+td.decision { border-left: 1px solid var(--rule); }
 .choice { display: flex; gap: 10px; }
 .choice button {
   flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px;
@@ -753,6 +755,7 @@ PAGE = """<!DOCTYPE html>
 </div>
 <main>
   <table class="records">
+    <colgroup><col class="col-spine"><col><col class="col-decision"></colgroup>
     <thead>
       <tr><th scope="col">#</th><th scope="col">Record</th><th scope="col">__DECISION_HEADER__</th></tr>
     </thead>

@@ -38,6 +38,17 @@ check("no jsdom errors on load", errors.length === 0, errors.join("; "));
 check("sparkline has one tick per row", $$("#spark button").length === rows.length);
 check("citation contains a monospaced DOI",
   $$(".citation code.doi").length > 0);
+// table-layout: fixed ignores widths set on <td> in body rows, so the narrow
+// index column has to be declared on the colgroup.
+const cols = $$("table.records colgroup col");
+const styles = $("style").textContent;
+check("column widths are declared on the colgroup",
+  cols.length === 3 && cols[0].classList.contains("col-spine")
+  && cols[2].classList.contains("col-decision"), String(cols.length));
+check("the index column has an explicit narrow width",
+  /col\.col-spine \{ width: \d\dpx/.test(styles));
+check("no ignored width on the body cells",
+  !/td\.spine \{[^}]*width:/.test(styles));
 check("reason panels open only for pre-loaded exclusions",
   rows.every((row, i) => row.querySelector(".exclude-panel").hidden === (initial[i] !== "EXCLUDE")));
 
@@ -114,8 +125,10 @@ if (config.features.quotes) {
     yaml.includes('pages: "214-215"') && yaml.includes("Line one") && yaml.includes("Line two"),
     yaml);
   check("quotes yaml indents block scalars", /text: \|\n {8}Line one/.test(yaml), yaml);
-  check("csv counts quotes", window.buildCsv().split("\n")[1].endsWith(",empirical,1"),
-    window.buildCsv().split("\n")[1]);
+  const firstKey = first.querySelector(".key").textContent;
+  const line = window.buildCsv().split("\n").find(l => l.startsWith(firstKey + ","));
+  check("csv counts quotes for the record we edited",
+    line.endsWith(",empirical,1"), line);
   click(quote.querySelector(".remove"));
   check("quote removed", first.querySelectorAll(".quote").length === 0);
 }
