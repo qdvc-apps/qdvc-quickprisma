@@ -1,0 +1,328 @@
+"""Run with:  python3 -m unittest discover -s tests -v"""
+
+from __future__ import annotations
+
+import csv
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from quickprisma.abbrev import AbbreviationTable, normalise_venue
+from quickprisma.apa import citation_plain
+from quickprisma.bibtex import parse_string
+from quickprisma.decisions import read_decisions, read_quotes, write_quotes
+from quickprisma.names import author_stem, build_key, surname_of, surname_to_camel
+from quickprisma.records import PipelineStop, assign_keys, deduplicate
+from quickprisma.workspace import load_config
+
+ABBREVIATIONS = """abbreviation,full_name
+EJIS,european journal of information systems
+MISQ,mis quarterly
+MISQ,management information systems quarterly
+ICIS,international conference on information systems
+ICIS,Icis proceedings
+"""
+
+
+def make_workspace(tmp: Path, bib_by_group: dict[str, dict[str, str]],
+                   abbreviations: str = ABBREVIATIONS):
+    (tmp / "config.yml").write_text("workspace: ./ws\nreview:\n  title: Test\n")
+    workspace = load_config(tmp / "config.yml")
+    workspace.abbreviations_csv.write_text(abbreviations, encoding="utf-8")
+    for group, files in bib_by_group.items():
+        folder = workspace.databases_dir if group == "databases" else workspace.other_dir
+        for name, text in files.items():
+            (folder / name).write_text(text, encoding="utf-8")
+    return workspace
+
+
+def entry(key: str, author: str, title: str, year: str, venue_field: str = "journal",
+          venue: str = "", doi: str = "") -> str:
+    doi_line = f"  doi = {{{doi}}},\n" if doi else ""
+    venue_line = f"  {venue_field} = {{{venue}}},\n" if venue else ""
+    return (f"@article{{{key},\n  author = {{{author}}},\n  title = {{{title}}},\n"
+            f"{venue_line}  year = {{{year}}},\n{doi_line}}}\n")
+
+
+class TestNames(unittest.TestCase):
+    def test_surname_camel_cases(self):
+        cases = {
+            "Smith, John": "Smith",
+            "Burton-Jones, Andrew": "BurtonJones",
+            "O'Brien, Se{\\'a}n": "OBrien",
+            "Gr{\\\"o}nlund, {\\AA}ke": "Groenlund",
+            "S{\\o}ndergaard, Mette": "Soendergaard",
+            "{\\\"O}sterle, Hubert": "Oesterle",
+            "M{\\\"u}ller, Katharina": "Mueller",
+            "Wei{\\ss}, Hans": "Weiss",
+            "van der Meer, Pieter": "VanDerMeer",
+            "Pieter van der Meer": "VanDerMeer",
+            "Wanda J. Orlikowski": "Orlikowski",
+            "MCDONALD, Ian": "Mcdonald",
+            "{World Health Organization}": "WorldHealthOrganization",
+        }
+        for author, expected in cases.items():
+            with self.subTest(author=author):
+                self.assertEqual(surname_to_camel(surname_of(author)), expected)
+
+    def test_author_stem_counts(self):
+        one = "Smith, Anne"
+        two = "Jones, Bob and Smith, Anne"
+        three = "Wang, Lei and Smith, Jane and Zhang, Wei"
+        four = three + " and Lee, Min-Ho"
+        self.assertEqual(author_stem(one), "Smith")
+        self.assertEqual(author_stem(two), "JonesSmith")
+        self.assertEqual(author_stem(three), "WangSmithZhang")
+        self.assertEqual(author_stem(four), "WangEtAl")
+
+    def test_build_key_matches_the_brief(self):
+        self.assertEqual(build_key("Surname, A.", "2021", "EJIS"), "Surname2021_EJIS")
+        self.assertEqual(build_key("Jones, A. and Smith, B.", "2022", "MISQ"),
+                         "JonesSmith2022_MISQ")
+        self.assertEqual(build_key("Wang, L. and Smith, J. and Zhang, W.", "2023"),
+                         "WangSmithZhang2023")
+        self.assertEqual(build_key("Wang, L. and Smith, J. and Zhang, W. and Lee, M.",
+                                   "2024"), "WangEtAl2024")
+
+    def test_editors_stand_in_for_absent_authors(self):
+        self.assertEqual(author_stem("", "Klein, Heinz"), "Klein")
+
+
+class TestBibtex(unittest.TestCase):
+    def test_parses_quotes_concatenation_and_strings(self):
+        text = """@string{misq = "MIS Quarterly"}
+@comment{ignored}
+@article{a1,
+  author = "Smith, Anne",
+  title = {A {Nested} Title},
+  journal = misq,
+  year = 2020,
+  pages = {1--10}
+}"""
+        entries = parse_string(text, source_file="x.bib")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].key, "a1")
+        self.assertEqual(entries[0].get("journal"), "MIS Quarterly")
+        self.assertEqual(entries[0].title, "A Nested Title")
+
+    def test_doi_is_stripped_of_url_wrappers(self):
+        text = entry("a", "Smith, A", "T", "2020", doi="https://doi.org/10.1/xyz")
+        self.assertEqual(parse_string(text)[0].doi, "10.1/xyz")
+
+    def test_year_falls_back_to_date(self):
+        text = "@article{a, author={Smith, A}, title={T}, date={2019-04-02}}"
+        self.assertEqual(parse_string(text)[0].year, "2019")
+
+    def test_roundtrip_to_bibtex_uses_the_new_key(self):
+        parsed = parse_string(entry("old", "Smith, A", "T", "2020"))[0]
+        self.assertIn("@article{Smith2020_X,", parsed.to_bibtex("Smith2020_X"))
+
+
+class TestAbbreviations(unittest.TestCase):
+    def test_matching_is_case_and_punctuation_insensitive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "abbreviations.csv"
+            path.write_text(ABBREVIATIONS, encoding="utf-8")
+            table = AbbreviationTable.load(path)
+            for venue, expected in (("MIS Quarterly", "MISQ"),
+                                    ("mis quarterly", "MISQ"),
+                                    ("Management Information Systems Quarterly", "MISQ"),
+                                    ("ICIS Proceedings", "ICIS"),
+                                    ("Icis proceedings", "ICIS")):
+                parsed = parse_string(entry("k", "Smith, A", "T", "2020",
+                                            venue=venue))[0]
+                self.assertEqual(table.match(parsed)[0], expected, venue)
+
+    def test_booktitle_is_considered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.csv"
+            path.write_text(ABBREVIATIONS, encoding="utf-8")
+            table = AbbreviationTable.load(path)
+            parsed = parse_string(entry(
+                "k", "Smith, A", "T", "2020", venue_field="booktitle",
+                venue="International Conference on Information Systems"))[0]
+            self.assertEqual(table.match(parsed)[0], "ICIS")
+
+    def test_unknown_venue_yields_no_suffix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.csv"
+            path.write_text(ABBREVIATIONS, encoding="utf-8")
+            table = AbbreviationTable.load(path)
+            parsed = parse_string(entry("k", "Smith, A", "T", "2020",
+                                        venue="Journal of Odd Things"))[0]
+            self.assertIsNone(table.match(parsed)[0])
+
+    def test_normalise_venue(self):
+        self.assertEqual(normalise_venue("MIS Quarterly,"), "mis quarterly")
+
+
+class TestDeduplication(unittest.TestCase):
+    def test_shared_doi_wins_over_differing_titles(self):
+        entries = parse_string(entry("a", "Smith, A", "A Title", "2020", doi="10.1/x"))
+        entries += parse_string(entry("b", "Smith, A", "A title, reformatted", "2020",
+                                     doi="10.1/X"))
+        records = deduplicate(entries)
+        self.assertEqual([record.status for record in records],
+                         ["kept", "duplicate"])
+        self.assertEqual(records[1].match_basis, "doi")
+        self.assertEqual(records[1].duplicate_of, records[0].record_id)
+
+    def test_title_and_year_catch_records_without_dois(self):
+        entries = parse_string(entry("a", "Smith, A", "The Same Paper", "2020"))
+        entries += parse_string(entry("b", "Smith, A", "the same paper!", "2020"))
+        entries += parse_string(entry("c", "Smith, A", "The Same Paper", "2021"))
+        records = deduplicate(entries)
+        self.assertEqual([record.status for record in records],
+                         ["kept", "duplicate", "kept"])
+        self.assertEqual(records[1].match_basis, "title+year")
+
+    def test_first_occurrence_is_the_one_retained(self):
+        entries = parse_string(entry("first", "Smith, A", "T", "2020", doi="10.1/x"))
+        entries += parse_string(entry("second", "Smith, A", "T", "2020", doi="10.1/x"))
+        records = deduplicate(entries)
+        self.assertEqual(records[0].original_key, "first")
+        self.assertEqual(records[0].status, "kept")
+
+
+class TestKeyAssignment(unittest.TestCase):
+    def build(self, tmp: Path, bib: str):
+        workspace = make_workspace(tmp, {"databases": {"a.bib": bib}})
+        records = deduplicate(list(_collect(workspace)))
+        table = AbbreviationTable.load(workspace.abbreviations_csv)
+        return workspace, records, table
+
+    def test_keys_are_assigned_when_unique(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bib = (entry("a", "Smith, Anne", "One", "2021", venue="European Journal of Information Systems", doi="10.1/a")
+                   + entry("b", "Jones, B and Smith, A", "Two", "2022", venue="MIS Quarterly", doi="10.1/b"))
+            workspace, records, table = self.build(Path(tmp), bib)
+            assign_keys(records, table, workspace)
+            self.assertEqual([r.normalised_key for r in records],
+                             ["Smith2021_EJIS", "JonesSmith2022_MISQ"])
+
+    def test_collision_without_abbreviation_points_at_abbreviations_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bib = (entry("a", "Smith, Anne", "One", "2027", venue="Journal of Odd Things", doi="10.1/a")
+                   + entry("b", "Smith, Brian", "Two", "2027", venue="Review of Curious Matters", doi="10.1/b"))
+            workspace, records, table = self.build(Path(tmp), bib)
+            with self.assertRaises(PipelineStop) as caught:
+                assign_keys(records, table, workspace)
+            self.assertEqual(caught.exception.file_to_edit, workspace.abbreviations_csv)
+            self.assertFalse(workspace.disambiguations_csv.exists())
+
+    def test_collision_with_abbreviations_prefills_disambiguations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bib = (entry("a", "Jones, Carol", "Three", "2026", venue="European Journal of Information Systems", doi="10.1/c")
+                   + entry("b", "Jones, Dave", "Four", "2026", venue="European Journal of Information Systems", doi="10.1/d"))
+            workspace, records, table = self.build(Path(tmp), bib)
+            with self.assertRaises(PipelineStop) as caught:
+                assign_keys(records, table, workspace)
+            self.assertEqual(caught.exception.file_to_edit,
+                             workspace.disambiguations_csv)
+            with workspace.disambiguations_csv.open(newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual([row["chosen_key"] for row in rows],
+                             ["Jones2026_EJIS_a", "Jones2026_EJIS_b"])
+            self.assertTrue(all(row["record_id"] and row["title"] for row in rows))
+
+            # Re-running with the prefilled a/b suffixes resolves the collision.
+            records = deduplicate(list(_collect(workspace)))
+            assign_keys(records, table, workspace)
+            self.assertEqual([r.normalised_key for r in records],
+                             ["Jones2026_EJIS_a", "Jones2026_EJIS_b"])
+            self.assertTrue(all(r.key_source == "disambiguations.csv" for r in records))
+
+    def test_user_chosen_keys_are_honoured(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bib = (entry("a", "Jones, Carol", "Three", "2026", venue="European Journal of Information Systems", doi="10.1/c")
+                   + entry("b", "Jones, Dave", "Four", "2026", venue="European Journal of Information Systems", doi="10.1/d"))
+            workspace, records, table = self.build(Path(tmp), bib)
+            with self.assertRaises(PipelineStop):
+                assign_keys(records, table, workspace)
+            text = workspace.disambiguations_csv.read_text().replace(
+                "Jones2026_EJIS_b,Jones2026_EJIS_b", "Jones2026_EJIS_b,Jones2026_Dave")
+            workspace.disambiguations_csv.write_text(text)
+            records = deduplicate(list(_collect(workspace)))
+            assign_keys(records, table, workspace)
+            self.assertIn("Jones2026_Dave", [r.normalised_key for r in records])
+
+
+class TestApa(unittest.TestCase):
+    def test_journal_article_reads_as_apa7_with_a_plain_doi(self):
+        text = """@article{h,
+  author = {Hirschheim, Rudy and Klein, Heinz K.},
+  title = {Realizing Emancipatory Principles},
+  journal = {MIS Quarterly}, year = {1994}, volume = {18}, number = {1},
+  pages = {83--109}, doi = {10.2307/249611}}"""
+        rendered = citation_plain(parse_string(text)[0])
+        self.assertEqual(
+            rendered,
+            "Hirschheim, R., & Klein, H. K. (1994). Realizing Emancipatory "
+            "Principles. MIS Quarterly, 18(1), 83–109. doi:`10.2307/249611`")
+
+    def test_hyphenated_given_names_keep_both_initials(self):
+        text = entry("k", "Lee, Min-Ho", "A Study", "2024")
+        self.assertIn("Lee, M.-H. (2024)", citation_plain(parse_string(text)[0]))
+
+    def test_missing_year_becomes_nd(self):
+        text = "@article{k, author={Smith, A}, title={T}}"
+        self.assertIn("(n.d.)", citation_plain(parse_string(text)[0]))
+
+
+class TestDecisionsAndQuotes(unittest.TestCase):
+    def test_decisions_csv_is_read_case_insensitively(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "d.csv"
+            path.write_text("bibtex_key,decision,exclusion_reason\n"
+                            "A2020_EJIS,include,\n"
+                            "B2021_MISQ,EXCLUDE,Not peer-reviewed\n"
+                            "C2022,,\n", encoding="utf-8")
+            decisions = read_decisions(path)
+            self.assertEqual(decisions["A2020_EJIS"]["decision"], "INCLUDE")
+            self.assertEqual(decisions["B2021_MISQ"]["exclusion_reason"],
+                             "Not peer-reviewed")
+            self.assertEqual(decisions["C2022"]["decision"], "")
+
+    def test_quotes_survive_a_write_and_read_cycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = make_workspace(Path(tmp), {})
+            quotes = [{"pages": "12-13", "text": "Line one\nLine two"},
+                      {"pages": "99", "text": 'A "quoted" phrase: with punctuation'}]
+            write_quotes(workspace, "Smith2021_EJIS", quotes)
+            self.assertEqual(read_quotes(workspace, "Smith2021_EJIS"), quotes)
+
+
+class TestMenuKeys(unittest.TestCase):
+    def test_key_handling(self):
+        import curses
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from quickprisma import __version__  # noqa: F401  (import sanity)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "qp_entry", Path(__file__).resolve().parent.parent / "quickprisma.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        down, up = curses.KEY_DOWN, curses.KEY_UP
+
+        self.assertEqual(module.menu_command(down, 0, 4, down, up), (1, "move"))
+        self.assertEqual(module.menu_command(ord("j"), 3, 4, down, up), (0, "move"))
+        self.assertEqual(module.menu_command(up, 0, 4, down, up), (3, "move"))
+        self.assertEqual(module.menu_command(ord("3"), 0, 4, down, up), (2, "move"))
+        self.assertEqual(module.menu_command(ord("5"), 0, 4, down, up), (0, "none"))
+        self.assertEqual(module.menu_command(10, 2, 4, down, up), (2, "run"))
+        self.assertEqual(module.menu_command(ord("q"), 2, 4, down, up), (2, "quit"))
+        # A stray ESC must not quit: arrow sequences can arrive split.
+        self.assertEqual(module.menu_command(27, 2, 4, down, up), (2, "none"))
+
+
+def _collect(workspace):
+    from quickprisma.records import collect_entries
+    return collect_entries(workspace)
+
+
+if __name__ == "__main__":
+    unittest.main()

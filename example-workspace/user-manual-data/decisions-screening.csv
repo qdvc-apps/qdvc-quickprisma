@@ -1,0 +1,7 @@
+bibtex_key,decision,exclusion_reason,classification,quote_count
+HirschheimKlein1994_MISQ,INCLUDE,,conceptual,1
+BurtonJonesGrange2013_ISR,INCLUDE,,conceptual,1
+WangSmithZhang2023_ICIS,INCLUDE,,empirical,2
+WangEtAl2024_ICIS,EXCLUDE,Full-text could not be retrieved,,0
+OBrienVanDerMeer2020_EJIS,EXCLUDE,No empirical or conceptual contribution,,0
+MuellerEtAl2021_MISQ,INCLUDE,,empirical,1

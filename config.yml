@@ -1,0 +1,11 @@
+# quickprisma configuration
+workspace: ./example-workspace
+
+review:
+  title: Algorithmic management in IS research
+  databases_label: Databases
+  other_label: Other sources
+
+dedupe:
+  match_on: [doi, title_year]
+  title_only_when_year_missing: true

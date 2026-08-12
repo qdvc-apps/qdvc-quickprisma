@@ -1,0 +1,2 @@
+# Optional. quickprisma falls back to a built-in parser when PyYAML is absent.
+PyYAML>=6.0

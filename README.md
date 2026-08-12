@@ -1,1 +1,116 @@
-# qdvc-quickprisma
+# quickprisma
+
+Turns a pile of `.bib` exports into a PRISMA 2020 flow diagram, by way of two
+offline screening interfaces that you drive in a browser. Every decision you
+make lands in a CSV or YAML file under `user-manual-data/`, so the whole review
+is plain text and diffable — you can screen over many sittings and commit as you
+go.
+
+## Requirements
+
+Python 3.10 or newer. PyYAML if you have it (`pip install pyyaml`); without it a
+small built-in parser handles `config.yml` and the quote files. The screening
+pages need no server, no network and no npm — open the HTML file directly.
+
+## Getting started
+
+```
+python3 quickprisma.py
+```
+
+The first run writes a `config.yml` next to the script and scaffolds the
+workspace it points at. Drop your database exports into
+`01-ready-for-ingesting/databases/` and anything found by other means (citation
+chasing, registers, colleagues) into `01-ready-for-ingesting/other/` — the two
+folders are counted separately in the identification box of the chart.
+
+Move with `↑`/`↓` (or `j`/`k`), jump with `1`–`4`, run with `ENTER`, quit with
+`q`. To script a step instead: `python3 quickprisma.py --action ingest`
+(`ingest`, `retrieval`, `screening`, `report`).
+
+## The four steps
+
+**1. Ingest → Prescreening.** Parses every `.bib` file, removes duplicates,
+normalises the keys, and writes `LOG_ingest.csv` (the fate of every entry in
+every file), `ui-prescreening.html` and `ui-prescreening.underlying_data.csv`.
+Open the HTML, include or exclude each record with a reason, then use the
+toolbar button to download `decisions-prescreening.csv` and save it to
+`user-manual-data/`. Re-running the step reloads those decisions, badges them as
+`loaded`, and lets you pick up where you left off.
+
+**2. Prescreening → Retrieval.** Empties `03-ready-for-retrieval` and writes one
+single-entry `.bib` file per surviving record, named after its normalised key.
+Point QDVC Bibliotheca at that folder to pull the full texts.
+
+**3. Retrieval → Screening.** Writes `ui-screening.html` and its underlying CSV
+for the records that survived prescreening. Same interface, plus: a paper type
+(empirical / conceptual / design) and a quote list with page numbers for each
+included paper. `Full-text could not be retrieved` is offered as a ready-made
+exclusion reason because the chart reports it separately. The download button
+produces `decisions-screening.csv` and, when you have quotes,
+`quotes-bundle.yaml`; save both to `user-manual-data/`. The next run files the
+bundle out into `user-manual-data/quotes/{bibtex_key}.yaml` and deletes it.
+
+**4. Screening → PRISMA chart.** Writes `05-final-result/report.html` with two
+tabs — every original key and where it ended up, and the PRISMA chart itself
+(printable to PDF) — plus `bibtex_files/` and `final_corpus.bib` for the final
+corpus.
+
+## Working in the screening interfaces
+
+`j`/`k` move between records, `i` includes, `e` excludes, `/` jumps to the
+search box. The rail down the left edge fills in as you decide, and the tick
+strip in the toolbar is a map of the whole review — click any tick to jump
+there. Exclusion reasons you have already used are offered as suggestions while
+you type, which keeps the reason set small enough to aggregate in the chart.
+Nothing is saved automatically: the page warns you before you close it with
+unsaved changes, and `Restore loaded decisions` throws away the session.
+
+## Bibtex key conventions
+
+Surnames in CamelCase, up to three authors, then `EtAl`, followed by the year
+and an optional venue suffix: `Surname2021_EJIS`, `JonesSmith2022_MISQ`,
+`WangSmithZhang2023`, `WangEtAl2024`.
+
+Only `A–Z` and `a–z` survive. Hyphens and apostrophes are dropped
+(`Burton-Jones` → `BurtonJones`, `O'Brien` → `OBrien`) and Germanic and
+Scandinavian letters are transliterated as a passport would
+(`Grönlund` → `Groenlund`, `Søndergaard` → `Soendergaard`, `Weiß` → `Weiss`).
+Name particles stay with the surname (`van der Meer` → `VanDerMeer`), and a
+braced corporate author is kept whole.
+
+The suffix comes from `user-manual-data/abbreviations.csv`, whose `full_name`
+column is matched case- and punctuation-insensitively against `journal`,
+`journaltitle`, `booktitle` and friends. Add a row per spelling you encounter;
+several rows may share one abbreviation. Records that match nothing simply carry
+no suffix, which is fine.
+
+## When two records want the same key
+
+The run stops rather than guessing.
+
+If either colliding record has no venue abbreviation, quickprisma lists the
+venues and asks you to add them to `abbreviations.csv` — a suffix is usually
+enough to tell the two apart.
+
+If both already have abbreviations, quickprisma prefills
+`user-manual-data/disambiguations.csv` with one row per colliding record,
+identifying each by authors, year, title, venue and DOI, and proposing
+`..._a` and `..._b`. Edit the `chosen_key` column, or keep the letters — either
+way the next run proceeds. Rows are matched by `record_id`, a fingerprint of the
+DOI (or title, year and first author), so your choices survive re-exports and
+re-ordered files.
+
+## Duplicate detection
+
+A shared DOI first, then a shared normalised title and year, then title alone
+when the year is missing (switch that last one off in `config.yml`). The first
+occurrence is kept, searching `databases/` before `other/` and alphabetically
+within each; `LOG_ingest.csv` records which record each duplicate lost out to
+and on what basis.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests -v
+```

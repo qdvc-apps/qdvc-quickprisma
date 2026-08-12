@@ -1,0 +1,124 @@
+const fs = require("fs");
+const { JSDOM } = require("jsdom");
+
+const path = process.argv[2];
+const errors = [];
+const dom = new JSDOM(fs.readFileSync(path, "utf8"), {
+  runScripts: "dangerously",
+  url: "file:///tmp/test.html",
+  virtualConsole: new (require("jsdom").VirtualConsole)().on("jsdomError", e => errors.push(e.message)),
+});
+const { window } = dom;
+const doc = window.document;
+const $ = sel => doc.querySelector(sel);
+const $$ = sel => [...doc.querySelectorAll(sel)];
+
+function check(name, condition, extra = "") {
+  console.log(`${condition ? "PASS" : "FAIL"}  ${name}${condition ? "" : "  " + extra}`);
+  if (!condition) process.exitCode = 1;
+}
+function click(el) {
+  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+}
+function type(el, value) {
+  el.value = value;
+  el.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+const rows = $$("#rows tr.row");
+check("rows rendered", rows.length > 0, `got ${rows.length}`);
+check("no jsdom errors on load", errors.length === 0, errors.join("; "));
+check("sparkline has one tick per row", $$("#spark button").length === rows.length);
+check("citation contains a monospaced DOI",
+  $$(".citation code.doi").length > 0);
+check("panels start hidden", $$(".exclude-panel:not([hidden])").length === 0);
+
+// include the first record
+const first = rows[0];
+click(first.querySelector('.pick[data-value="INCLUDE"]'));
+check("include sets row state", first.dataset.decision === "INCLUDE");
+check("include marks the button pressed",
+  first.querySelector('.pick[data-value="INCLUDE"]').getAttribute("aria-pressed") === "true");
+
+// exclude the second record and give a reason
+const second = rows[1];
+click(second.querySelector('.pick[data-value="EXCLUDE"]'));
+check("exclude reveals the reason panel", !second.querySelector(".exclude-panel").hidden);
+check("missing reason is flagged",
+  second.querySelector(".exclude-panel input").classList.contains("missing"));
+check("header warns about missing reasons",
+  $("#warnings").textContent.includes("need a reason"), $("#warnings").textContent);
+type(second.querySelector(".exclude-panel input"), "Not peer reviewed");
+check("reason clears the flag",
+  !second.querySelector(".exclude-panel input").classList.contains("missing"));
+
+// the reason should now be offered as a suggestion on another row
+const third = rows[2];
+click(third.querySelector('.pick[data-value="EXCLUDE"]'));
+const thirdInput = third.querySelector(".exclude-panel input");
+type(thirdInput, "Not");
+thirdInput.dispatchEvent(new window.FocusEvent("focus"));
+const options = $$(".suggestions:not([hidden]) button").map(b => b.textContent);
+check("existing reasons are suggested", options.includes("Not peer reviewed"),
+  JSON.stringify(options));
+
+// tally
+check("tally counts decisions", /1<\/b> included/.test($("#tally").innerHTML)
+  && /2<\/b> excluded/.test($("#tally").innerHTML), $("#tally").innerHTML);
+
+// filters
+$("#filter").value = "included";
+$("#filter").dispatchEvent(new window.Event("change"));
+check("filter hides other rows",
+  $$("#rows tr.row:not(.hidden)").length === 1);
+$("#filter").value = "all";
+$("#filter").dispatchEvent(new window.Event("change"));
+type($("#search"), "zzzznothing");
+check("empty state appears", !$("#empty").hidden);
+type($("#search"), "");
+
+// CSV
+const csv = window.buildCsv();
+const lines = csv.trim().split("\n");
+check("csv has a header plus one line per record", lines.length === rows.length + 1,
+  `${lines.length} vs ${rows.length + 1}`);
+check("csv records the exclusion reason", csv.includes("Not peer reviewed"), lines[2]);
+
+// classification + quotes (screening page only)
+const config = JSON.parse($("#qp-config").textContent);
+if (config.features.quotes) {
+  click(first.querySelector('.classification button[data-value="empirical"]'));
+  check("classification recorded",
+    first.querySelector('.classification button[data-value="empirical"]')
+      .getAttribute("aria-pressed") === "true");
+  click(first.querySelector(".add-quote"));
+  const quote = first.querySelector(".quote");
+  check("quote block added", Boolean(quote));
+  type(quote.querySelector("input"), "214-215");
+  type(quote.querySelector("textarea"), "Line one\nLine two");
+  const yaml = window.buildQuotesYaml();
+  check("quotes yaml holds pages and text",
+    yaml.includes('pages: "214-215"') && yaml.includes("Line one") && yaml.includes("Line two"),
+    yaml);
+  check("quotes yaml indents block scalars", /text: \|\n {8}Line one/.test(yaml), yaml);
+  check("csv counts quotes", window.buildCsv().split("\n")[1].endsWith(",empirical,1"),
+    window.buildCsv().split("\n")[1]);
+  click(quote.querySelector(".remove"));
+  check("quote removed", first.querySelectorAll(".quote").length === 0);
+}
+
+// keyboard
+doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "j", bubbles: true }));
+check("j focuses a row", $$("#rows tr.focused").length === 1);
+doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e", bubbles: true }));
+check("e excludes the focused row",
+  $("#rows tr.focused").dataset.decision === "EXCLUDE");
+
+// reset
+window.confirm = () => true;
+click($("#reset"));
+check("reset restores the loaded state",
+  $$("#rows tr.row").every(row => !row.dataset.decision || row.dataset.decision === ""),
+  $$("#rows tr.row").map(r => r.dataset.decision).join(","));
+check("reset button disabled when clean", $("#reset").disabled);
+check("still no jsdom errors", errors.length === 0, errors.join("; "));

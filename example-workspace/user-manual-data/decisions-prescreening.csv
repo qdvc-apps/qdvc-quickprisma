@@ -1,0 +1,10 @@
+bibtex_key,decision,exclusion_reason
+HirschheimKlein1994_MISQ,INCLUDE,
+BurtonJonesGrange2013_ISR,INCLUDE,
+GroenlundSoendergaard2019_EJIS,EXCLUDE,Not about algorithmic management
+WangSmithZhang2023_ICIS,INCLUDE,
+WangEtAl2024_ICIS,INCLUDE,
+OBrienVanDerMeer2020_EJIS,INCLUDE,
+MuellerEtAl2021_MISQ,INCLUDE,
+Orlikowski1992_OrgSci,EXCLUDE,Not about algorithmic management
+Nguyen2022,EXCLUDE,Not peer-reviewed
