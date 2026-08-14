@@ -51,6 +51,7 @@ table.fate tr[data-fate="duplicate"] td { color: var(--ink-faint); }
 /* ---------- PRISMA ---------- */
 .prisma { max-width: 1080px; margin: 0 auto; }
 .stage { display: grid; grid-template-columns: 30px 1fr; gap: 14px; }
+.stage.bridge .rail-spacer { border: 0; background: none; }
 .stage-label {
   border: 1px solid var(--rule-strong); background: var(--card);
   display: flex; align-items: center; justify-content: center;
@@ -200,6 +201,17 @@ def _down() -> str:
            f'<div class="spacer-cell"></div><div class="spacer-cell"></div></div>'
 
 
+def _bridge() -> str:
+    """A between-stage arrow, wrapped in the stage grid.
+
+    Without the empty rail the arrow would centre on the full chart width while
+    the arrows inside a stage centre on the narrower stage body, leaving the
+    arrowheads on two different vertical lines.
+    """
+    return ('<div class="stage bridge"><div class="rail-spacer"></div>'
+            f'<div class="stage-body">{_down()}</div></div>')
+
+
 def build_prisma_html(stats: dict) -> str:
     duplicates_box = _reason_box("Records removed before screening",
                                  stats["duplicates"],
@@ -241,8 +253,8 @@ def build_prisma_html(stats: dict) -> str:
     included = ('<div class="stage"><div class="stage-label"><span>Included</span>'
                 f'</div><div class="stage-body">{_row(included_box)}</div></div>')
 
-    return ('<div class="prisma">' + identification + _down() + screening
-            + _down() + included + '</div>')
+    return ('<div class="prisma">' + identification + _bridge() + screening
+            + _bridge() + included + '</div>')
 
 
 def render_report(review_title: str, generated: str, stats: dict,
