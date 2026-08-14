@@ -29,7 +29,7 @@ ICIS,Icis proceedings
 
 def make_workspace(tmp: Path, bib_by_group: dict[str, dict[str, str]],
                    abbreviations: str = ABBREVIATIONS):
-    (tmp / "config.yml").write_text("workspace: ./ws\nreview:\n  title: Test\n")
+    (tmp / "config.yml").write_text("workspace: ./ws\n")
     workspace = load_config(tmp / "config.yml")
     workspace.abbreviations_csv.write_text(abbreviations, encoding="utf-8")
     for group, files in bib_by_group.items():
@@ -425,6 +425,86 @@ class TestDecisionsAndQuotes(unittest.TestCase):
                       {"pages": "99", "text": 'A "quoted" phrase: with punctuation'}]
             write_quotes(workspace, "Smith2021_EJIS", quotes)
             self.assertEqual(read_quotes(workspace, "Smith2021_EJIS"), quotes)
+
+
+class TestWorkspaceConfig(unittest.TestCase):
+    def test_the_workspace_config_is_created_on_first_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = make_workspace(Path(tmp), {})
+            self.assertTrue(workspace.workspace_config_path.exists())
+            self.assertEqual(workspace.workspace_config_path,
+                             workspace.manual_dir / "config.yml")
+            self.assertIn("sources:", workspace.workspace_config_path.read_text())
+
+    def test_launcher_review_settings_migrate_into_the_workspace_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher = Path(tmp) / "config.yml"
+            launcher.write_text("workspace: ./ws\nreview:\n"
+                                "  title: An older review\n"
+                                "  other_label: Grey literature\n")
+            workspace = load_config(launcher)
+            self.assertEqual(workspace.title, "An older review")
+            self.assertEqual(workspace.other_label, "Grey literature")
+            self.assertIn("title: An older review",
+                          workspace.workspace_config_path.read_text())
+
+    def test_workspace_settings_win_over_the_launcher_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher = Path(tmp) / "config.yml"
+            launcher.write_text("workspace: ./ws\nreview:\n  title: From the launcher\n")
+            workspace = load_config(launcher)
+            self.assertEqual(workspace.title, "From the launcher")
+            workspace.workspace_config_path.write_text(
+                "review:\n  title: From the workspace\n  other_label: Grey literature\n")
+            workspace = load_config(launcher)
+            self.assertEqual(workspace.title, "From the workspace")
+            self.assertEqual(workspace.other_label, "Grey literature")
+            # Keys the workspace file omits keep their defaults.
+            self.assertEqual(workspace.databases_label, "Databases")
+
+    def test_source_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = make_workspace(Path(tmp), {})
+            workspace.workspace_config_path.write_text(
+                "sources:\n  labels:\n"
+                "    scopus.bib: Scopus\n"
+                "    databases/ebsco.bib: EBSCO\n"
+                "    WOS.BIB: Web of Science\n")
+            workspace = load_config(workspace.config_path)
+            self.assertEqual(workspace.source_label("scopus.bib", "databases"), "Scopus")
+            self.assertEqual(workspace.source_label("ebsco.bib", "databases"), "EBSCO")
+            # Lookups ignore case on both sides.
+            self.assertEqual(workspace.source_label("wos.bib", "databases"),
+                             "Web of Science")
+            # Unlisted files fall back to their file name.
+            self.assertEqual(workspace.source_label("handsearch.bib", "other"),
+                             "handsearch.bib")
+
+    def test_labels_group_the_identification_counts(self):
+        from quickprisma.actions import action_report
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = make_workspace(Path(tmp), {
+                "databases": {"scopus-1.bib": entry("a", "Smith, A", "One", "2020", doi="10.1/a"),
+                              "scopus-2.bib": entry("b", "Jones, B", "Two", "2021", doi="10.1/b")},
+                "other": {"chasing.bib": entry("c", "Patel, C", "Three", "2022", doi="10.1/c")}})
+            workspace.workspace_config_path.write_text(
+                "sources:\n  labels:\n    scopus-1.bib: Scopus\n    scopus-2.bib: Scopus\n")
+            workspace = load_config(workspace.config_path)
+            workspace.decisions_prescreening_csv.write_text(
+                "bibtex_key,decision,exclusion_reason\n", encoding="utf-8")
+            action_report(workspace, lambda _line: None)
+            report = (workspace.final_dir / "report.html").read_text()
+            body = report.split("</style>")[1]
+            # Two files, one label, one line reading n = 2.
+            chart = body[body.index('<div class="prisma">'):
+                         body.index('<script id="qp-fate"')]
+            self.assertIn('Scopus: <span class="n">n = 2</span>', chart)
+            self.assertNotIn("scopus-1.bib", chart)
+            self.assertNotIn("scopus-2.bib", chart)
+            # An unlabelled file keeps its name, and the fate table keeps the
+            # real file name for traceability.
+            self.assertIn("chasing.bib", chart)
+            self.assertIn('title="scopus-1.bib"', body)
 
 
 class TestMenuKeys(unittest.TestCase):

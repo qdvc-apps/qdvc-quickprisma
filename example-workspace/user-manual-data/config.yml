@@ -1,0 +1,13 @@
+# quickprisma workspace configuration
+review:
+  title: Algorithmic management in IS research
+  databases_label: Databases
+  other_label: Other sources
+
+sources:
+  # Display labels for the .bib files in 01-ready-for-ingesting/. Key by file
+  # name or by folder and file name. Unlisted files keep their file name.
+  labels:
+    scopus.bib: Scopus
+    wos.bib: Web of Science
+    citation-chasing.bib: Backward and forward citation searching

@@ -21,7 +21,7 @@ CSS = r"""
   --accent: #1c5c4a;
   --accent-soft: #e4ece7;
   --focus: #0f3d31;
-  --sans: "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
+  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }

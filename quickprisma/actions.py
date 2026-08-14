@@ -338,9 +338,21 @@ def action_report(workspace: Workspace, log: Logger) -> None:
     quotes = read_all_quotes(workspace, keys)
     quote_counts = {key: len(items) for key, items in quotes.items()}
 
+    # Counts are grouped by display label, so two files sharing a label (say two
+    # Scopus exports) are reported as one line in the identification box.
     per_file: dict[str, Counter] = {"databases": Counter(), "other": Counter()}
+    label_order: dict[str, list[str]] = {}
     for record in records:
-        per_file.setdefault(record.source_group, Counter())[record.source_file] += 1
+        label = workspace.source_label(record.source_file, record.source_group)
+        per_file.setdefault(record.source_group, Counter())[label] += 1
+        order = label_order.setdefault(record.source_group, [])
+        if label not in order:
+            order.append(label)
+
+
+    def counted(group: str) -> list[tuple[str, int]]:
+        counter = per_file.get(group, Counter())
+        return [(label, counter[label]) for label in label_order.get(group, [])]
 
     sought = [record for record in kept
               if prescreening.get(record.normalised_key, {}).get("decision") == "INCLUDE"]
@@ -375,8 +387,8 @@ def action_report(workspace: Workspace, log: Logger) -> None:
     stats = {
         "databases_label": workspace.databases_label,
         "other_label": workspace.other_label,
-        "databases_files": sorted(per_file["databases"].items()),
-        "other_files": sorted(per_file["other"].items()),
+        "databases_files": counted("databases"),
+        "other_files": counted("other"),
         "databases_total": sum(per_file["databases"].values()),
         "other_total": sum(per_file["other"].values()),
         "duplicates": len(records) - len(kept),
@@ -409,7 +421,9 @@ def action_report(workspace: Workspace, log: Logger) -> None:
             post_text = f"{post_text}: {post['exclusion_reason']}"
         fate_rows.append({
             "source_group": record.source_group,
-            "source_file": record.source_file,
+            "source_file": workspace.source_label(record.source_file,
+                                                  record.source_group),
+            "source_filename": record.source_file,
             "original_key": record.original_key,
             "normalised_key": record.normalised_key,
             "record": citation_plain(record.entry),

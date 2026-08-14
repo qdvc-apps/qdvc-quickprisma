@@ -1,11 +1,4 @@
-# quickprisma configuration
+# quickprisma launcher configuration
+# This file only says where the workspace is. Everything about the review itself
+# lives in <workspace>/user-manual-data/config.yml.
 workspace: ./example-workspace
-
-review:
-  title: Algorithmic management in IS research
-  databases_label: Databases
-  other_label: Other sources
-
-# Deduplication runs before key normalisation. Two entries are duplicates if and
-# only if they share a DOI; the one with an abstract wins, then the one with the
-# most fields. Entries without a DOI are never treated as duplicates.

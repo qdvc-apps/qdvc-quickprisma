@@ -19,7 +19,36 @@ python3 quickprisma.py
 ```
 
 The first run writes a `config.yml` next to the script and scaffolds the
-workspace it points at. Drop your database exports into
+workspace it points at. There are two config files and they do different jobs:
+the launcher `config.yml` beside the script only says where the workspace is,
+while `<workspace>/user-manual-data/config.yml` holds everything about the
+review, so it travels with the workspace and is worth committing. Where both
+define the same setting, the workspace file wins; if you already had review
+settings in the launcher file, they are copied across the first time the
+workspace file is created.
+
+```yaml
+# user-manual-data/config.yml
+review:
+  title: Algorithmic management in IS research
+  databases_label: Databases
+  other_label: Other sources
+
+sources:
+  labels:
+    scopus.bib: Scopus
+    wos.bib: Web of Science
+    databases/ebsco.bib: EBSCO Business Source Complete
+    citation-chasing.bib: Backward and forward citation searching
+```
+
+`sources.labels` gives each `.bib` file a display name for the identification
+box of the chart and the report table. Key by file name or by folder and file
+name, case-insensitively; unlisted files keep their file name. Two files sharing
+one label are added together and reported as a single line, which is what you
+want for a search split across several exports. `LOG_ingest.csv` always records
+the real file name, and the report table keeps it as a tooltip, so nothing is
+lost for traceability. Drop your database exports into
 `01-ready-for-ingesting/databases/` and anything found by other means (citation
 chasing, registers, colleagues) into `01-ready-for-ingesting/other/` — the two
 folders are counted separately in the identification box of the chart.

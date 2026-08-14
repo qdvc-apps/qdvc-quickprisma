@@ -144,7 +144,7 @@ document.getElementById("print-chart").addEventListener("click", () => window.pr
 
 FATE_COLUMNS = [
     ("source_group", "Source"),
-    ("source_file", "File"),
+    ("source_file", "Search source"),
     ("original_key", "Original key"),
     ("normalised_key", "Normalised key"),
     ("record", "Record"),
@@ -261,6 +261,9 @@ def render_report(review_title: str, generated: str, stats: dict,
             elif name in ("record", "prescreening", "screening"):
                 cells.append(f'<td><span class="truncate" title="{html.escape(str(value))}">'
                              f'{html.escape(str(value))}</span></td>')
+            elif name == "source_file":
+                cells.append(f'<td title="{html.escape(str(row.get("source_filename", "")))}">'
+                             f'{html.escape(str(value))}</td>')
             elif name in ("original_key", "normalised_key"):
                 cells.append(f'<td class="mono">{html.escape(str(value))}</td>')
             else:
