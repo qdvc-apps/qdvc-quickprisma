@@ -1,4 +1,0 @@
-# quickprisma launcher configuration
-# This file only says where the workspace is. Everything about the review itself
-# lives in <workspace>/user-manual-data/config.yml.
-workspace: ./example-workspace

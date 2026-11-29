@@ -1,4 +1,4 @@
-"""config.yml handling and workspace layout."""
+"""Workspace layout and the workspace config file (user-manual-data/config.yml)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,6 @@ try:  # PyYAML is the happy path; a tiny fallback keeps the script runnable.
 except ModuleNotFoundError:  # pragma: no cover
     yaml = None
 
-CONFIG_NAME = "config.yml"
-
 FOLDERS = {
     "ingest": "01-ready-for-ingesting",
     "prescreening": "02-ready-for-prescreening",
@@ -24,41 +22,13 @@ FOLDERS = {
     "manual": "user-manual-data",
 }
 
-DEFAULT_CONFIG_TEXT = """# quickprisma launcher configuration
-# This file only says where the workspace is. Everything about the review
-# itself lives in <workspace>/user-manual-data/config.yml, so it travels with
-# the workspace.
-workspace: ./workspace
-"""
-
-def workspace_config_template(inherited: dict | None = None) -> str:
-    """The starter workspace config.
-
-    Any review settings found in the launcher config.yml are carried across, so
-    that an existing workspace keeps its title and labels when this file first
-    appears instead of being quietly overridden by the defaults.
-    """
-    review = (inherited or {}).get("review") or {}
-    title = str(review.get("title", "Literature review"))
-    databases = str(review.get("databases_label", "Databases"))
-    other = str(review.get("other_label", "Other sources"))
-    labels = ((inherited or {}).get("sources") or {}).get("labels") or {}
-    if labels:
-        label_lines = "\n".join(f"    {name}: {value}"
-                                for name, value in labels.items())
-    else:
-        label_lines = ("    # scopus.bib: Scopus\n"
-                       "    # wos.bib: Web of Science\n"
-                       "    # databases/ebsco.bib: EBSCO Business Source Complete\n"
-                       "    # citation-chasing.bib: Backward and forward citation searching")
-    return f"""# quickprisma workspace configuration
+WORKSPACE_CONFIG_TEMPLATE = """# quickprisma workspace configuration
 # Settings for this review, kept inside the workspace so they travel with it.
-# These take precedence over anything in the launcher config.yml.
 
 review:
-  title: {title}
-  databases_label: {databases}
-  other_label: {other}
+  title: Literature review
+  databases_label: Databases
+  other_label: Other sources
 
 sources:
   # Display labels for the .bib files in 01-ready-for-ingesting/, used in the
@@ -67,28 +37,41 @@ sources:
   # not list keep their file name. Two files sharing a label are added together
   # and reported as one line.
   labels:
-{label_lines}
+    # scopus.bib: Scopus
+    # wos.bib: Web of Science
+    # databases/ebsco.bib: EBSCO Business Source Complete
+    # citation-chasing.bib: Backward and forward citation searching
 """
 
 
+class WorkspaceError(Exception):
+    """The path given on the command line can't be used as a workspace."""
+
+
 def _mini_yaml_load(text: str) -> dict:
-    """Very small subset parser: two levels of `key: value` and inline lists."""
+    """Very small subset parser: nested `key: value` mappings and inline lists.
+
+    Nesting follows indentation, so `sources.labels` (three levels) works. As
+    in YAML, `#` starts a comment only at the start of a line or after a space,
+    so a title such as `C# in IS research` survives.
+    """
     root: dict = {}
-    current = root
+    stack: list[tuple[int, dict]] = [(-1, root)]
     for raw_line in text.splitlines():
-        line = raw_line.split("#", 1)[0].rstrip()
+        line = re.sub(r"(^|\s)#.*$", "", raw_line).rstrip()
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip())
-        match = re.match(r"\s*([A-Za-z0-9_.-]+):\s*(.*)$", line)
+        match = re.match(r"\s*([^:#\s][^:]*?):(?:\s+(.*))?$", line)
         if not match:
             continue
-        key, value = match.group(1), match.group(2).strip()
-        target = root if indent == 0 else current
+        key, value = match.group(1).strip(), (match.group(2) or "").strip()
+        while stack[-1][0] >= indent:
+            stack.pop()
+        target = stack[-1][1]
         if not value:
             target[key] = {}
-            if indent == 0:
-                current = target[key]
+            stack.append((indent, target[key]))
             continue
         if value.startswith("[") and value.endswith("]"):
             parsed: object = [item.strip().strip("'\"")
@@ -101,23 +84,13 @@ def _mini_yaml_load(text: str) -> dict:
     return root
 
 
-def _merge(base: dict, overlay: dict) -> dict:
-    """Overlay wins, recursing into nested mappings."""
-    merged = dict(base)
-    for key, value in (overlay or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
 @dataclass
 class Workspace:
     root: Path
-    config_path: Path
-    config: dict
     workspace_config: dict = field(default_factory=dict)
+    # What open_workspace had to create, so a brand-new (or mistyped) workspace
+    # can be pointed out to the user.
+    scaffolded: list[str] = field(default_factory=list)
 
     # -- folders ---------------------------------------------------------
     @property
@@ -182,9 +155,8 @@ class Workspace:
 
     # -- settings --------------------------------------------------------
     def setting(self, path: str, default=None):
-        """Look the setting up in the workspace config, then the launcher one."""
-        merged = _merge(self.config, self.workspace_config)
-        node: object = merged
+        """Look a dotted setting up in user-manual-data/config.yml."""
+        node: object = self.workspace_config
         for part in path.split("."):
             if isinstance(node, dict) and part in node:
                 node = node[part]
@@ -232,8 +204,8 @@ class Workspace:
                                    if self.root.parent in directory.parents
                                    else directory))
         if not self.workspace_config_path.exists():
-            self.workspace_config_path.write_text(
-                workspace_config_template(self.config), encoding="utf-8")
+            self.workspace_config_path.write_text(WORKSPACE_CONFIG_TEMPLATE,
+                                                  encoding="utf-8")
             created.append(str(self.workspace_config_path))
         if not self.abbreviations_csv.exists():
             self.abbreviations_csv.write_text(ABBREVIATIONS_TEMPLATE, encoding="utf-8")
@@ -255,16 +227,50 @@ def _load_yaml(path: Path) -> dict:
     return _mini_yaml_load(text)
 
 
-def load_config(config_path: Path | None = None) -> Workspace:
-    path = (config_path or Path.cwd() / CONFIG_NAME).resolve()
-    if not path.exists():
-        path.write_text(DEFAULT_CONFIG_TEXT, encoding="utf-8")
-    config = _load_yaml(path)
-    workspace_value = str(config.get("workspace") or "./workspace")
-    root = Path(workspace_value)
-    if not root.is_absolute():
-        root = (path.parent / root).resolve()
-    workspace = Workspace(root=root, config_path=path, config=config)
-    workspace.scaffold()
+def looks_like_workspace(root: Path) -> bool:
+    """True if the folder holds at least one of the workspace folders."""
+    return any((root / name).is_dir() for name in FOLDERS.values())
+
+
+def open_workspace(root: Path | str) -> Workspace:
+    """Open (and scaffold, if needed) the workspace at `root`.
+
+    A missing folder is created and an empty one is filled in, so starting a new
+    review is just `quickprisma.py /path/to/new-review`. A folder that already
+    holds other things but none of the workspace folders is refused, because
+    scaffolding six folders into, say, a home directory after a typo would be
+    an unpleasant surprise.
+    """
+    path = Path(root).expanduser().resolve()
+    if path.exists() and not path.is_dir():
+        raise WorkspaceError(f"{path} is a file, not a folder.")
+    if path.is_dir() and not looks_like_workspace(path) \
+            and any(not child.name.startswith(".") for child in path.iterdir()):
+        raise WorkspaceError(
+            f"{path} is not empty and doesn't look like a quickprisma workspace "
+            f"(none of {', '.join(FOLDERS.values())} are in it). Pass the "
+            f"workspace folder itself, or a new or empty folder to start one.")
+    workspace = Workspace(root=path)
+    workspace.scaffolded = workspace.scaffold()
     workspace.workspace_config = _load_yaml(workspace.workspace_config_path)
     return workspace
+
+
+def legacy_launcher_configs(*folders: Path) -> list[Path]:
+    """Old-style config.yml files (with a top-level `workspace:` key).
+
+    quickprisma used to read the workspace location from a config.yml beside the
+    script or in the current folder. That file is no longer used; this finds
+    any left behind so the user can be told they can delete it.
+    """
+    found: list[Path] = []
+    for folder in folders:
+        candidate = (folder / "config.yml").resolve()
+        if candidate in found or not candidate.is_file():
+            continue
+        try:
+            if "workspace" in _load_yaml(candidate):
+                found.append(candidate)
+        except Exception:  # an unreadable leftover is not worth failing over
+            continue
+    return found

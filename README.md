@@ -15,17 +15,22 @@ pages need no server, no network and no npm — open the HTML file directly.
 ## Getting started
 
 ```
-python3 quickprisma.py
+python3 quickprisma.py /path/to/workspace
 ```
 
-The first run writes a `config.yml` next to the script and scaffolds the
-workspace it points at. There are two config files and they do different jobs:
-the launcher `config.yml` beside the script only says where the workspace is,
-while `<workspace>/user-manual-data/config.yml` holds everything about the
-review, so it travels with the workspace and is worth committing. Where both
-define the same setting, the workspace file wins; if you already had review
-settings in the launcher file, they are copied across the first time the
-workspace file is created.
+The workspace folder is the one argument, and a relative path is taken from the
+folder you run the command in. To try the bundled example, run
+`python3 quickprisma.py example-workspace` from the repository. Pointing it at a
+new or empty folder sets that folder up as a fresh workspace (it tells you when
+it does); a folder that already holds other things but none of the workspace
+folders is refused, so a typo can't scatter folders across, say, your home
+directory.
+
+Everything about the review lives in `<workspace>/user-manual-data/config.yml`,
+which is created on the first run, travels with the workspace and is worth
+committing. (Earlier versions read the workspace location from a `config.yml`
+beside the script. That file is no longer used; if one is still there,
+quickprisma says so and it can be deleted.)
 
 ```yaml
 # user-manual-data/config.yml
@@ -54,8 +59,8 @@ chasing, registers, colleagues) into `01-ready-for-ingesting/other/` — the two
 folders are counted separately in the identification box of the chart.
 
 Move with `↑`/`↓` (or `j`/`k`), jump with `1`–`4`, run with `ENTER`, quit with
-`q`. To script a step instead: `python3 quickprisma.py --action ingest`
-(`ingest`, `retrieval`, `screening`, `report`).
+`q`. To script a step instead: `python3 quickprisma.py /path/to/workspace
+--action ingest` (`ingest`, `retrieval`, `screening`, `report`).
 
 ## The four steps
 
@@ -88,9 +93,12 @@ corpus.
 ## Working in the screening interfaces
 
 `j`/`k` move between records, `i` includes, `e` excludes, `/` jumps to the
-search box. The rail down the left edge fills in as you decide, and the tick
-strip in the toolbar is a map of the whole review — click any tick to jump
-there. Exclusion reasons you have already used are offered as suggestions while
+search box. The header has two bars: the top one shows the review, the tally
+and a tick strip that maps the whole review (click any tick to jump there), and
+the slim toolbar under it holds the filter, the search box and the buttons. The
+rail down the left edge of each record fills in as you decide. With very many
+records the ticks get thinner than a pixel and run together into bands, but the
+strip always fits its bar. Exclusion reasons you have already used are offered as suggestions while
 you type, which keeps the reason set small enough to aggregate in the chart.
 Nothing is saved automatically: the page warns you before you close it with
 unsaved changes, and `Restore loaded decisions` throws away the session.
@@ -168,3 +176,6 @@ out to.
 ```
 python3 -m unittest discover -s tests -v
 ```
+
+Optional checks of the generated pages in jsdom and in a headless browser are
+described in [`tests/browser/README.md`](tests/browser/README.md).

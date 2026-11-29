@@ -47,53 +47,96 @@ def _quote_file(workspace: Workspace, bibtex_key: str) -> Path:
     return workspace.quotes_dir / f"{sanitise_filename(bibtex_key)}.yaml"
 
 
-def _mini_quote_parse(text: str) -> dict[str, list[dict[str, str]]]:
-    """Fallback reader for the bundle format quickprisma itself writes."""
-    result: dict[str, list[dict[str, str]]] = {}
-    current_key: str | None = None
-    current_quote: dict[str, str] | None = None
-    collecting_text = False
-    text_lines: list[str] = []
+def _mini_quote_parse(text: str) -> dict:
+    """Fallback reader (no PyYAML) for the two quote formats quickprisma writes.
 
-    def flush_text() -> None:
-        nonlocal collecting_text, text_lines, current_quote
-        if collecting_text and current_quote is not None:
-            current_quote["text"] = "\n".join(text_lines).strip()
-        collecting_text = False
-        text_lines = []
+    Per-paper files have a top-level `quotes:` list; the bundle the screening
+    page downloads has `records:` mapping each key to such a list. As in YAML,
+    a `text: |` block is every following line indented further than `text:`,
+    with the block's own indentation taken from its first line, so it reads
+    both formats (and lines starting with `#` inside a quote are kept).
+    """
+    result: dict = {}
+    records: dict | None = None
+    current_list: list | None = None
+    current_quote: dict[str, str] | None = None
+    item_indent = -1
+    block: list[str] | None = None
+    block_owner_indent = 0
+    block_indent: int | None = None
+
+    def scalar(value: str) -> str:
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            return value[1:-1]
+        return value
+
+    def close_block() -> None:
+        nonlocal block, block_indent
+        if block is not None and current_quote is not None:
+            current_quote["text"] = "\n".join(block).strip()
+        block, block_indent = None, None
 
     for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            if collecting_text:
-                text_lines.append("")
-            continue
         indent = len(raw) - len(raw.lstrip())
         stripped = raw.strip()
-        if collecting_text and indent >= 8:
-            text_lines.append(raw[8:] if len(raw) > 8 else "")
+        if block is not None:
+            if not stripped:
+                block.append("")
+                continue
+            if indent > block_owner_indent:
+                if block_indent is None:
+                    block_indent = indent
+                block.append(raw[min(indent, block_indent):])
+                continue
+            close_block()
+        if not stripped or stripped.startswith("#"):
             continue
-        flush_text()
-        if indent == 0 and stripped.rstrip(":") == "records":
+        if indent == 0:
+            current_quote, item_indent = None, -1
+            name, _, value = stripped.partition(":")
+            name, value = name.strip(), value.strip()
+            if name == "records":
+                records = {}
+                result["records"] = records
+                current_list = None
+            elif name == "quotes":
+                current_list = []
+                result["quotes"] = current_list
+                records = None
+            else:
+                result[name] = scalar(value)
             continue
-        if indent == 2 and stripped.endswith(":"):
-            current_key = stripped[:-1].strip().strip("'\"")
-            result[current_key] = []
-            continue
-        if stripped.startswith("- ") and current_key:
+        if stripped.startswith("- ") or stripped == "-":
+            if current_list is None:
+                continue
             current_quote = {"pages": "", "text": ""}
-            result[current_key].append(current_quote)
-            stripped = stripped[2:].strip()
+            current_list.append(current_quote)
+            item_indent = indent
+            stripped = stripped[1:].strip()
+            indent += 2
+            if not stripped:
+                continue
+        elif records is not None and indent <= item_indent or (
+                records is not None and current_quote is None):
+            # A bibtex key inside `records:`.
+            key = scalar(stripped[:-1]) if stripped.endswith(":") else ""
+            if key:
+                current_list = []
+                records[key] = current_list
+                current_quote, item_indent = None, -1
+            continue
         if current_quote is None:
             continue
         match = re.match(r"([A-Za-z_]+):\s*(.*)$", stripped)
-        if match:
-            name, value = match.group(1), match.group(2).strip()
-            if value == "|" or value == "|-":
-                collecting_text = True
-                text_lines = []
-            else:
-                current_quote[name] = value.strip("'\"")
-    flush_text()
+        if not match:
+            continue
+        name, value = match.group(1), match.group(2).strip()
+        if value in ("|", "|-", "|+"):
+            block, block_owner_indent, block_indent = [], indent, None
+        else:
+            current_quote[name] = scalar(value)
+    close_block()
     return result
 
 

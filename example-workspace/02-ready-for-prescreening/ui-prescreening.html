@@ -21,7 +21,7 @@
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
-html { scroll-padding-top: 132px; }
+html { scroll-padding-top: calc(var(--masthead-height, 112px) + 40px); }
 body {
   margin: 0;
   background: var(--paper);
@@ -35,49 +35,82 @@ button { font: inherit; color: inherit; cursor: pointer; }
 input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* ---------- toolbar ---------- */
-.toolbar {
+/* ---------- masthead: a title bar over a slim toolbar ---------- */
+/* Both bars sit in one sticky header, so the table header below can be pinned
+   to the header's measured height (--masthead-height, set by the script). */
+.masthead {
   position: sticky; top: 0; z-index: 40;
-  display: grid; grid-template-columns: minmax(240px, 1fr) minmax(280px, 1.3fr) auto;
-  gap: 28px; align-items: center;
-  padding: 14px 26px;
   background: var(--card);
   border-bottom: 1px solid var(--rule-strong);
   box-shadow: 0 1px 0 rgba(22, 25, 28, .04), 0 10px 22px -18px rgba(22, 25, 28, .55);
 }
+.titlebar {
+  display: flex; align-items: center; gap: 12px 28px;
+  padding: 11px 26px 10px;
+}
+.brand { flex: 0 1 auto; min-width: 0; max-width: 60%; }
 .phase {
   font-family: var(--mono); font-size: 12px; font-weight: 600;
   letter-spacing: .22em; text-transform: uppercase;
   color: var(--card); background: var(--ink);
   padding: 5px 10px 4px; border-radius: 2px; display: inline-block;
 }
-.brand-title { margin: 6px 0 0; font-size: 14px; color: var(--ink-soft); }
+.brand-title {
+  margin: 6px 0 0; font-size: 14px; color: var(--ink-soft);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .brand-title strong { color: var(--ink); font-weight: 600; }
 
+/* The meter takes whatever width the brand leaves, and never more: its ticks
+   are allowed to shrink to nothing, so the strip can't push past its box
+   however many records there are. */
+.meter { flex: 1 1 320px; min-width: 0; }
 .meter-label {
   display: flex; justify-content: space-between; align-items: baseline;
+  flex-wrap: wrap; gap: 2px 16px;
   font-size: 12.5px; color: var(--ink-soft); margin-bottom: 6px;
 }
 .meter-label b { color: var(--ink); font-weight: 600; }
-.spark { display: flex; gap: 1px; height: 22px; align-items: stretch; }
+#warnings { color: #8a3a30; }
+.spark {
+  display: flex; gap: 1px; height: 22px; align-items: stretch;
+  min-width: 0; overflow: hidden;
+}
+.spark.dense { gap: 0; }
 .spark button {
-  flex: 1 1 0; min-width: 2px; padding: 0; border: 0; border-radius: 1px;
+  flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-radius: 1px;
   background: #dfe4e0; transition: background .12s ease;
 }
+.spark.dense button { border-radius: 0; }
 .spark button[data-state="INCLUDE"] { background: var(--accent); }
 .spark button[data-state="EXCLUDE"] {
   background: repeating-linear-gradient(135deg, var(--ink-faint) 0 2px, #cfd5d0 2px 4px);
 }
-.spark button:hover { outline: 1px solid var(--ink); }
+.spark button:hover { outline: 1px solid var(--ink); outline-offset: -1px; }
 
-.tools { display: flex; align-items: center; gap: 10px; justify-self: end; }
-.tools input[type="search"], .tools select {
-  border: 1px solid var(--rule-strong); background: var(--card);
-  border-radius: 3px; padding: 7px 9px; min-width: 130px;
+.toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
+  padding: 4px 26px;
+  background: #f7f9f7;
+  border-top: 1px solid var(--rule);
+}
+.toolbar input[type="search"], .toolbar select {
+  height: 28px; border: 1px solid var(--rule-strong); background: var(--card);
+  border-radius: 3px; padding: 0 8px; font-size: 13px;
+}
+.toolbar select { min-width: 140px; }
+.toolbar input[type="search"] { flex: 0 1 260px; min-width: 150px; }
+.toolbar-actions { display: flex; gap: 8px; margin-left: auto; }
+.toolbar .btn { height: 28px; padding: 0 12px; font-size: 13px; }
+@media (max-width: 760px) {
+  .titlebar { flex-wrap: wrap; }
+  .brand { max-width: 100%; }
+  .meter { flex-basis: 100%; }
 }
 .btn {
   border: 1px solid var(--ink); background: var(--card);
   border-radius: 3px; padding: 8px 13px; font-size: 13.5px; font-weight: 500;
+  white-space: nowrap;
 }
 .btn:hover { background: #f4f6f4; }
 .btn:disabled { border-color: var(--rule-strong); color: var(--ink-faint); cursor: default; background: var(--card); }
@@ -99,7 +132,7 @@ table.records { width: 100%; border-collapse: collapse; table-layout: fixed; }
 table.records col.col-spine { width: 58px; }
 table.records col.col-decision { width: 356px; }
 table.records thead th {
-  position: sticky; top: 96px; z-index: 20;
+  position: sticky; top: var(--masthead-height, 112px); z-index: 20;
   background: var(--paper);
   font-family: var(--mono); font-size: 11px; letter-spacing: .16em;
   text-transform: uppercase; color: var(--ink-soft); font-weight: 600;
@@ -231,27 +264,35 @@ td.decision { border-left: 1px solid var(--rule); }
   clip: rect(0 0 0 0); white-space: nowrap;
 }
 .empty-state { padding: 40px 0; color: var(--ink-soft); font-family: var(--serif); font-size: 17px; }
+/* Hidden below the bottom edge: the offset must clear the 22px margin as well
+   as the toast's own height, or an empty toast peeks out as a dark square. */
 .toast {
-  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(140%);
+  position: fixed; bottom: 22px; left: 50%;
+  transform: translateX(-50%) translateY(calc(100% + 30px));
   background: var(--ink); color: var(--card); padding: 11px 18px; border-radius: 4px;
-  font-size: 13.5px; z-index: 60; transition: transform .24s ease;
-  max-width: 70ch;
+  font-size: 13.5px; z-index: 60; max-width: 70ch;
+  visibility: hidden; transition: transform .24s ease, visibility 0s linear .24s;
 }
-.toast.show { transform: translateX(-50%) translateY(0); }
+.toast.show {
+  transform: translateX(-50%) translateY(0);
+  visibility: visible; transition: transform .24s ease, visibility 0s;
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<header class="toolbar">
-  <div>
-    <span class="phase">PRESCREENING</span>
-    <p class="brand-title"><strong>Algorithmic management in IS research</strong> · 9 records · generated 2026-08-13 23:51</p>
+<header class="masthead" id="masthead">
+  <div class="titlebar">
+    <div class="brand">
+      <span class="phase">PRESCREENING</span>
+      <p class="brand-title" title="Algorithmic management in IS research · 9 records · generated 2026-11-29 11:34"><strong>Algorithmic management in IS research</strong> · 9 records · generated 2026-11-29 11:34</p>
+    </div>
+    <div class="meter">
+      <div class="meter-label"><span id="tally"></span><span id="warnings"></span></div>
+      <div class="spark" id="spark" aria-label="Decision progress; each tick is one record"></div>
+    </div>
   </div>
-  <div>
-    <div class="meter-label"><span id="tally"></span><span id="warnings"></span></div>
-    <div class="spark" id="spark" aria-label="Decision progress; each tick is one record"></div>
-  </div>
-  <div class="tools">
+  <div class="toolbar" role="toolbar" aria-label="Records">
     <label class="visually-hidden" for="filter">Filter</label>
     <select id="filter" aria-label="Filter records">
       <option value="all">All records</option>
@@ -261,8 +302,10 @@ td.decision { border-left: 1px solid var(--rule); }
       <option value="needs-reason">Missing a reason</option>
     </select>
     <input id="search" type="search" placeholder="Search key or title" aria-label="Search records">
-    <button class="btn" id="reset" type="button">Restore loaded decisions</button>
-    <button class="btn btn-primary" id="download" type="button">Download decisions-prescreening.csv</button>
+    <div class="toolbar-actions">
+      <button class="btn" id="reset" type="button">Restore loaded decisions</button>
+      <button class="btn btn-primary" id="download" type="button">Download decisions-prescreening.csv</button>
+    </div>
   </div>
 </header>
 <div class="hint">
@@ -736,6 +779,25 @@ window.addEventListener("beforeunload", event => {
   event.returnValue = "";
 });
 
+/* ---------- layout ---------- */
+/* The table header is pinned just below the masthead, whose height depends on
+   the window width (the toolbar can wrap), so measure it rather than guess.
+   The tick strip drops its gaps once there is less than 3px per record: 1px
+   gaps alone would otherwise outgrow the strip on a large review. */
+const masthead = document.getElementById("masthead");
+function layout() {
+  const height = masthead.getBoundingClientRect().height;
+  if (height) document.documentElement.style.setProperty("--masthead-height", height + "px");
+  spark.classList.toggle("dense", spark.clientWidth < RECORDS.length * 3);
+}
+if (typeof ResizeObserver === "function") {
+  const observer = new ResizeObserver(layout);
+  observer.observe(masthead);
+  observer.observe(spark);
+} else {
+  window.addEventListener("resize", layout);
+}
+
 /* ---------- boot ---------- */
 RECORDS.forEach((record, index) => {
   const row = buildRow(record, index);
@@ -751,6 +813,7 @@ RECORDS.forEach((_, index) => refreshRow(index));
 booting = false;
 updateHeader();
 applyFilter();
+layout();
 </script>
 </body>
 </html>

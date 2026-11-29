@@ -36,6 +36,12 @@ const baseline = {
 check("rows rendered", rows.length > 0, `got ${rows.length}`);
 check("no jsdom errors on load", errors.length === 0, errors.join("; "));
 check("sparkline has one tick per row", $$("#spark button").length === rows.length);
+// The progress strip and the controls live in separate bars of the masthead,
+// so a long strip can't spill over the controls (it did from ~150 records).
+check("progress strip sits in the title bar, not the toolbar",
+  Boolean($("#masthead .titlebar #spark")) && !$(".toolbar #spark"));
+check("controls sit in the toolbar",
+  ["#filter", "#search", "#reset", "#download"].every(id => $(`#masthead .toolbar ${id}`)));
 check("citation contains a monospaced DOI",
   $$(".citation code.doi").length > 0);
 // table-layout: fixed ignores widths set on <td> in body rows, so the narrow

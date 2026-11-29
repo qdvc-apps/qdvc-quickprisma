@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """quickprisma — produce a PRISMA flowchart for a literature review from .bib files.
 
-Run with no arguments for the menu, or `--action ingest|retrieval|screening|report`
-to drive a single step from a script or a Makefile.
+Run `quickprisma.py /path/to/workspace` for the menu, or add
+`--action ingest|retrieval|screening|report` to drive a single step from a
+script or a Makefile. A new or empty folder is set up as a fresh workspace.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from pathlib import Path
 from quickprisma.actions import (action_ingest, action_report, action_retrieval,
                                  action_screening)
 from quickprisma.records import PipelineStop
-from quickprisma.workspace import Workspace, load_config
+from quickprisma.workspace import (Workspace, WorkspaceError,
+                                   legacy_launcher_configs, open_workspace)
 
 MENU = [
     ("ingest", "Ingest → Prescreening", "generates 02-ready-for-prescreening"),
@@ -114,7 +116,7 @@ def _curses_menu(workspace: Workspace) -> None:
 
         put(0, 2, "quickprisma", bold)
         put(1, 2, f"workspace  {workspace.root}", curses.A_DIM)
-        put(2, 2, f"config     {workspace.config_path}", curses.A_DIM)
+        put(2, 2, f"config     {workspace.workspace_config_path}", curses.A_DIM)
         put(3, 2, "─" * max(0, min(width - 4, 78)), curses.A_DIM)
         for index, (key, label, note) in enumerate(MENU):
             row = 5 + index * 3
@@ -186,15 +188,27 @@ def _plain_menu(workspace: Workspace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", type=Path, default=None,
-                        help="path to config.yml (default: ./config.yml, created if absent)")
+    parser.add_argument("workspace", type=Path,
+                        help="the workspace folder (a new or empty folder is set up "
+                             "as a fresh workspace)")
     parser.add_argument("--action", choices=list(RUNNERS),
                         help="run one action and exit, skipping the menu")
     parser.add_argument("--no-tui", action="store_true",
                         help="use the plain numbered menu instead of the full-screen one")
     arguments = parser.parse_args(argv)
 
-    workspace = load_config(arguments.config)
+    try:
+        workspace = open_workspace(arguments.workspace)
+    except WorkspaceError as problem:
+        print(f"quickprisma: {problem}", file=sys.stderr)
+        return 2
+    if workspace.scaffolded:
+        print(f"Set up {len(workspace.scaffolded)} missing workspace folder(s) and "
+              f"starter file(s) in {workspace.root}")
+    for leftover in legacy_launcher_configs(Path(__file__).resolve().parent, Path.cwd()):
+        print(f"Note: {leftover} is no longer used — the workspace is now given on "
+              f"the command line. Review settings belong in "
+              f"{workspace.workspace_config_path}. You can delete the old file.")
 
     if arguments.action:
         return 0 if run_action(arguments.action, workspace) else 1

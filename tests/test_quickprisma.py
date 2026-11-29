@@ -16,7 +16,8 @@ from quickprisma.bibtex import parse_string
 from quickprisma.decisions import read_decisions, read_quotes, write_quotes
 from quickprisma.names import author_stem, build_key, surname_of, surname_to_camel
 from quickprisma.records import PipelineStop, assign_keys, deduplicate
-from quickprisma.workspace import load_config
+from quickprisma.workspace import (WorkspaceError, _mini_yaml_load,
+                                   legacy_launcher_configs, open_workspace)
 
 ABBREVIATIONS = """abbreviation,full_name
 EJIS,european journal of information systems
@@ -29,8 +30,7 @@ ICIS,Icis proceedings
 
 def make_workspace(tmp: Path, bib_by_group: dict[str, dict[str, str]],
                    abbreviations: str = ABBREVIATIONS):
-    (tmp / "config.yml").write_text("workspace: ./ws\n")
-    workspace = load_config(tmp / "config.yml")
+    workspace = open_workspace(tmp / "ws")
     workspace.abbreviations_csv.write_text(abbreviations, encoding="utf-8")
     for group, files in bib_by_group.items():
         folder = workspace.databases_dir if group == "databases" else workspace.other_dir
@@ -427,6 +427,26 @@ class TestDecisionsAndQuotes(unittest.TestCase):
             self.assertEqual(read_quotes(workspace, "Smith2021_EJIS"), quotes)
 
 
+    def test_the_fallback_reader_handles_both_quote_formats(self):
+        # Without PyYAML, per-paper quote files used to read back as empty
+        # because the fallback only understood the bundle's indentation.
+        from quickprisma.decisions import _mini_quote_parse
+        bundle = ("# quickprisma quotes bundle\nrecords:\n"
+                  "  Smith2021_EJIS:\n"
+                  "    - pages: \"12-13\"\n      text: |\n"
+                  "        # not a comment\n\n          indented\n"
+                  "  Wang2023:\n"
+                  "    - pages: \"\"\n      text: |\n        records:\n")
+        self.assertEqual(_mini_quote_parse(bundle), {"records": {
+            "Smith2021_EJIS": [{"pages": "12-13",
+                                "text": "# not a comment\n\n  indented"}],
+            "Wang2023": [{"pages": "", "text": "records:"}]}})
+        single = ("bibtex_key: K\nquotes:\n  - pages: \"9\"\n    text: |\n"
+                  "      Line one\n      Line two\n")
+        self.assertEqual(_mini_quote_parse(single), {
+            "bibtex_key": "K",
+            "quotes": [{"pages": "9", "text": "Line one\nLine two"}]})
+
 class TestWorkspaceConfig(unittest.TestCase):
     def test_the_workspace_config_is_created_on_first_run(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -436,31 +456,76 @@ class TestWorkspaceConfig(unittest.TestCase):
                              workspace.manual_dir / "config.yml")
             self.assertIn("sources:", workspace.workspace_config_path.read_text())
 
-    def test_launcher_review_settings_migrate_into_the_workspace_file(self):
+    def test_settings_come_from_the_workspace_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            launcher = Path(tmp) / "config.yml"
-            launcher.write_text("workspace: ./ws\nreview:\n"
-                                "  title: An older review\n"
-                                "  other_label: Grey literature\n")
-            workspace = load_config(launcher)
-            self.assertEqual(workspace.title, "An older review")
-            self.assertEqual(workspace.other_label, "Grey literature")
-            self.assertIn("title: An older review",
-                          workspace.workspace_config_path.read_text())
-
-    def test_workspace_settings_win_over_the_launcher_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher = Path(tmp) / "config.yml"
-            launcher.write_text("workspace: ./ws\nreview:\n  title: From the launcher\n")
-            workspace = load_config(launcher)
-            self.assertEqual(workspace.title, "From the launcher")
+            workspace = make_workspace(Path(tmp), {})
+            self.assertEqual(workspace.title, "Literature review")
             workspace.workspace_config_path.write_text(
                 "review:\n  title: From the workspace\n  other_label: Grey literature\n")
-            workspace = load_config(launcher)
+            workspace = open_workspace(workspace.root)
             self.assertEqual(workspace.title, "From the workspace")
             self.assertEqual(workspace.other_label, "Grey literature")
             # Keys the workspace file omits keep their defaults.
             self.assertEqual(workspace.databases_label, "Databases")
+
+    def test_an_old_launcher_file_beside_the_workspace_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "config.yml").write_text(
+                "workspace: ./ws\nreview:\n  title: From the old launcher\n")
+            workspace = open_workspace(Path(tmp) / "ws")
+            self.assertEqual(workspace.title, "Literature review")
+            self.assertEqual(legacy_launcher_configs(Path(tmp), Path(tmp)),
+                             [(Path(tmp) / "config.yml").resolve()])
+            # The workspace's own config.yml has no `workspace:` key, so it is
+            # never mistaken for a leftover launcher file.
+            self.assertEqual(legacy_launcher_configs(workspace.manual_dir), [])
+
+    def test_a_new_folder_becomes_a_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = open_workspace(Path(tmp) / "new" / "review")
+            self.assertTrue(workspace.databases_dir.is_dir())
+            self.assertTrue(workspace.workspace_config_path.is_file())
+            self.assertTrue(workspace.scaffolded)
+            # Opening it again creates nothing new.
+            self.assertEqual(open_workspace(workspace.root).scaffolded, [])
+
+    def test_a_relative_path_resolves_against_the_current_folder(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = os.getcwd()
+            os.chdir(tmp)
+            try:
+                workspace = open_workspace(Path("ws"))
+            finally:
+                os.chdir(previous)
+            self.assertEqual(workspace.root, (Path(tmp) / "ws").resolve())
+
+    def test_an_unrelated_folder_is_not_scaffolded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "notes.txt").write_text("not a workspace")
+            with self.assertRaises(WorkspaceError):
+                open_workspace(Path(tmp))
+            self.assertFalse((Path(tmp) / "user-manual-data").exists())
+            with self.assertRaises(WorkspaceError):
+                open_workspace(Path(tmp) / "notes.txt")
+
+    def test_a_partial_workspace_is_completed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "user-manual-data").mkdir()
+            (Path(tmp) / "README.md").write_text("my review")
+            workspace = open_workspace(Path(tmp))
+            self.assertTrue(workspace.retrieval_dir.is_dir())
+
+    def test_the_fallback_yaml_parser_nests_source_labels(self):
+        # Without PyYAML, labels used to land beside `labels` instead of in it.
+        parsed = _mini_yaml_load("review:\n  title: C# in IS research\n"
+                                 "sources:\n  labels:\n"
+                                 "    scopus.bib: Scopus  # a comment\n"
+                                 "    databases/ebsco.bib: EBSCO\n")
+        self.assertEqual(parsed, {
+            "review": {"title": "C# in IS research"},
+            "sources": {"labels": {"scopus.bib": "Scopus",
+                                   "databases/ebsco.bib": "EBSCO"}}})
 
     def test_source_labels(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -470,7 +535,7 @@ class TestWorkspaceConfig(unittest.TestCase):
                 "    scopus.bib: Scopus\n"
                 "    databases/ebsco.bib: EBSCO\n"
                 "    WOS.BIB: Web of Science\n")
-            workspace = load_config(workspace.config_path)
+            workspace = open_workspace(workspace.root)
             self.assertEqual(workspace.source_label("scopus.bib", "databases"), "Scopus")
             self.assertEqual(workspace.source_label("ebsco.bib", "databases"), "EBSCO")
             # Lookups ignore case on both sides.
@@ -489,7 +554,7 @@ class TestWorkspaceConfig(unittest.TestCase):
                 "other": {"chasing.bib": entry("c", "Patel, C", "Three", "2022", doi="10.1/c")}})
             workspace.workspace_config_path.write_text(
                 "sources:\n  labels:\n    scopus-1.bib: Scopus\n    scopus-2.bib: Scopus\n")
-            workspace = load_config(workspace.config_path)
+            workspace = open_workspace(workspace.root)
             workspace.decisions_prescreening_csv.write_text(
                 "bibtex_key,decision,exclusion_reason\n", encoding="utf-8")
             action_report(workspace, lambda _line: None)
@@ -505,6 +570,50 @@ class TestWorkspaceConfig(unittest.TestCase):
             # real file name for traceability.
             self.assertIn("chasing.bib", chart)
             self.assertIn('title="scopus-1.bib"', body)
+
+
+class TestScreeningPageLayout(unittest.TestCase):
+    """The progress strip used to share a grid row with the toolbar controls and
+    spilled over them from about 150 records. These pin the two-bar layout."""
+
+    def render(self, phase="prescreening", count=300):
+        from quickprisma.html_ui import render_page
+        records = [{"key": f"Key{index}", "citation_html": "Citation", "abstract": "",
+                    "source_group": "databases", "haystack": "",
+                    "loaded": {"decision": "", "reason": "", "classification": "",
+                               "quotes": []}} for index in range(count)]
+        return render_page(phase, "Review", "2026-11-29 10:00", records, [])
+
+    def test_header_and_toolbar_are_separate_bars(self):
+        for phase in ("prescreening", "screening"):
+            page = self.render(phase)
+            body = page[page.index("<body>"):]
+            masthead = body[body.index('<header class="masthead"'):body.index("</header>")]
+            titlebar = masthead[masthead.index('class="titlebar"'):
+                                masthead.index('class="toolbar"')]
+            toolbar = masthead[masthead.index('class="toolbar"'):]
+            self.assertIn('id="spark"', titlebar)
+            self.assertIn('id="tally"', titlebar)
+            for control in ('id="filter"', 'id="search"', 'id="reset"', 'id="download"'):
+                self.assertIn(control, toolbar)
+                self.assertNotIn(control, titlebar)
+            self.assertNotIn('id="spark"', toolbar)
+
+    def test_the_strip_cannot_outgrow_its_box(self):
+        page = self.render()
+        css = page[page.index("<style>"):page.index("</style>")]
+        rule = css[css.index(".spark button {"):]
+        rule = rule[:rule.index("}")]
+        self.assertIn("min-width: 0", rule)
+        self.assertNotRegex(rule, r"min-width: [1-9]")
+        meter = css[css.index(".meter {"):]
+        self.assertIn("min-width: 0", meter[:meter.index("}")])
+
+    def test_table_header_follows_the_measured_masthead(self):
+        page = self.render()
+        self.assertIn("top: var(--masthead-height", page)
+        self.assertIn('setProperty("--masthead-height"', page)
+        self.assertNotIn("top: 96px", page)
 
 
 class TestMenuKeys(unittest.TestCase):
@@ -529,6 +638,66 @@ class TestMenuKeys(unittest.TestCase):
         self.assertEqual(module.menu_command(ord("q"), 2, 4, down, up), (2, "quit"))
         # A stray ESC must not quit: arrow sequences can arrive split.
         self.assertEqual(module.menu_command(27, 2, 4, down, up), (2, "none"))
+
+
+def _entry_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "qp_entry", Path(__file__).resolve().parent.parent / "quickprisma.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestCommandLine(unittest.TestCase):
+    def run_main(self, argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                status = _entry_module().main(argv)
+            except SystemExit as stop:
+                status = stop.code
+        return status, out.getvalue(), err.getvalue()
+
+    def test_the_workspace_argument_is_required(self):
+        status, _out, err = self.run_main([])
+        self.assertEqual(status, 2)
+        self.assertIn("workspace", err)
+
+    def test_the_config_option_is_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status, _out, err = self.run_main(["--config", str(Path(tmp) / "c.yml"),
+                                               str(Path(tmp) / "ws")])
+            self.assertEqual(status, 2)
+            self.assertIn("--config", err)
+
+    def test_an_action_runs_against_the_given_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "review"
+            workspace = open_workspace(root)
+            (workspace.databases_dir / "scopus.bib").write_text(
+                entry("x", "Smith, A", "One", "2020", doi="10.1/a"), encoding="utf-8")
+            status, out, _err = self.run_main([str(root), "--action", "ingest"])
+            self.assertEqual(status, 0, out)
+            self.assertTrue((workspace.prescreening_dir / "ui-prescreening.html").exists())
+            self.assertNotIn("Set up", out)
+
+    def test_a_new_workspace_is_announced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status, out, _err = self.run_main([str(Path(tmp) / "fresh"),
+                                               "--action", "report"])
+            self.assertIn("Set up", out)
+            self.assertIn(str((Path(tmp) / "fresh").resolve()), out)
+
+    def test_an_unusable_folder_is_reported_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "notes.txt").write_text("not a workspace")
+            status, _out, err = self.run_main([tmp, "--action", "ingest"])
+            self.assertEqual(status, 2)
+            self.assertIn("doesn't look like a quickprisma workspace", err)
+            self.assertNotIn("Traceback", err)
 
 
 def _collect(workspace):
