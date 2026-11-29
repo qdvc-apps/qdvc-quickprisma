@@ -158,4 +158,94 @@ check("reset restores the loaded state",
   rows.every((row, i) => (row.dataset.decision || "") === initial[i]),
   rows.map(r => r.dataset.decision || "-").join(","));
 check("reset button disabled when clean", $("#reset").disabled);
+
+// ---------- expand / collapse all abstracts ----------
+const abstracts = $$("#rows .abstract:not(.empty)");
+const toggle = $("#abstracts");
+check("abstracts toggle sits in the sticky Record column header", Boolean($("table.records thead th #abstracts")));
+if (abstracts.length) {
+  abstracts.forEach(p => p.classList.add("clamped"));
+  click(abstracts[0].closest("tr").querySelector(".more"));
+  check("one open abstract still offers to expand the rest",
+    toggle.textContent === "Expand all abstracts", toggle.textContent);
+  click(toggle);
+  check("expand all opens every abstract",
+    abstracts.every(p => !p.classList.contains("clamped")));
+  check("row buttons follow expand all",
+    $$("#rows .more").every(b => b.textContent === "Hide abstract"));
+  check("toggle then offers to collapse",
+    toggle.textContent === "Collapse all abstracts" && toggle.getAttribute("aria-pressed") === "true");
+  click(toggle);
+  check("collapse all closes every abstract", abstracts.every(p => p.classList.contains("clamped")));
+  doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+  check("a expands all abstracts", abstracts.every(p => !p.classList.contains("clamped")));
+  doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+  check("a again collapses them", abstracts.every(p => p.classList.contains("clamped")));
+}
+
+// ---------- highlight ----------
+const hl = $("#highlight");
+const count = () => $("#highlight-count").textContent;
+function highlight(term) {
+  type(hl, term);
+  hl.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+}
+check("highlight box sits in the toolbar", Boolean($("#masthead .toolbar #highlight")));
+const before = $$("#rows td.record").map(cell => cell.innerHTML);
+// Pick a word that is on the page, so the test works for any generated page.
+// Highlights cover each record's content (key, citation, abstract), not UI
+// labels such as the LOADED tag.
+const pageText = $$("#rows .key, #rows .citation, #rows .abstract:not(.empty)")
+  .map(element => element.textContent).join(" ");
+// The most frequent long word, so there are several highlights to move between.
+const tallies = {};
+(pageText.match(/[A-Za-z]{6,}/g) || []).forEach(w => {
+  tallies[w.toLowerCase()] = (tallies[w.toLowerCase()] || 0) + 1;
+});
+const word = Object.keys(tallies).sort((a, b) => tallies[b] - tallies[a])[0] || "nothing";
+const expected = (pageText.toLowerCase().match(new RegExp(word.toLowerCase(), "g")) || []).length;
+highlight(word.toUpperCase());
+const marks = $$("#rows mark.hl");
+check("highlight marks every occurrence, ignoring case", marks.length === expected,
+  `${word}: ${marks.length} marks, ${expected} in the text`);
+check("every mark holds the term",
+  marks.every(m => m.textContent.toLowerCase() === word.toLowerCase()));
+check("Enter moves to the first highlight", marks[0].classList.contains("current")
+  && count() === `1 of ${marks.length}`, count());
+check("the row with the current highlight is focused",
+  marks[0].closest("tr").classList.contains("focused"));
+hl.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
+check("the test word occurs more than once", marks.length > 1, String(marks.length));
+check("Shift+Enter wraps round to the last highlight",
+  marks[marks.length - 1].classList.contains("current") && !marks[0].classList.contains("current"));
+const hidden = $$("#rows .abstract.clamped").find(p => p.querySelector("mark.hl"));
+if (hidden) {
+  check("a collapsed abstract says it holds highlights",
+    /highlight/.test(hidden.closest("tr").querySelector(".more").textContent));
+}
+const markedRow = marks[0].closest("tr");
+type($("#search"), "no record has this key 123");
+check("filtered-out highlights are not counted", count() === "none shown", count());
+type($("#search"), "");
+check("they come back with the rows", count() !== "none shown", count());
+highlight("x");
+check("a single letter is not highlighted", $$("#rows mark.hl").length === 0
+  && /^2\+ letters$/.test(count()), count());
+highlight("(.*[");
+check("regular-expression characters are matched literally", errors.length === 0
+  && $$("#rows mark.hl").length === (pageText.match(/\(\.\*\[/g) || []).length);
+highlight(word);
+hl.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+check("Escape clears the highlight", hl.value === "" && $$("#rows mark.hl").length === 0
+  && count() === "");
+check("clearing restores every record exactly",
+  $$("#rows td.record").every((cell, i) => cell.innerHTML === before[i]));
+check("citations keep their DOI markup", $$(".citation code.doi").length > 0);
+highlight(word);
+click(markedRow.querySelector('.pick[data-value="EXCLUDE"]'));
+check("highlights survive a decision change", $$("#rows mark.hl").length === expected);
+click(markedRow.querySelector('.pick[data-value="EXCLUDE"]'));
+doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "h", bubbles: true }));
+check("h focuses the highlight box", doc.activeElement === hl);
+hl.value = ""; hl.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 check("still no jsdom errors", errors.length === 0, errors.join("; "));

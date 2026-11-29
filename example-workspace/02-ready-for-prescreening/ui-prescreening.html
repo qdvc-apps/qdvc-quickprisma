@@ -98,9 +98,26 @@ input, select, textarea { font: inherit; color: inherit; }
   height: 28px; border: 1px solid var(--rule-strong); background: var(--card);
   border-radius: 3px; padding: 0 8px; font-size: 13px;
 }
-.toolbar select { min-width: 140px; }
-.toolbar input[type="search"] { flex: 0 1 260px; min-width: 150px; }
+.toolbar select { min-width: 0; }
+.toolbar input[type="search"] { flex: 0 1 160px; min-width: 120px; }
 .toolbar-actions { display: flex; gap: 8px; margin-left: auto; }
+.toolbar-group { display: flex; align-items: center; gap: 4px; }
+.toolbar .btn-slim { padding: 0 9px; }
+.toolbar .icon-btn { width: 28px; padding: 0; font-size: 12px; }
+.toolbar input#highlight { flex: 0 1 145px; min-width: 110px; }
+/* Fixed width, so the toolbar doesn't reflow (and the page jump) while typing. */
+.hl-count {
+  font-size: 12px; color: var(--ink-soft); width: 6.5em; flex: none; padding: 0 2px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; text-align: center;
+}
+
+/* Highlights from the highlight box (not the browser's own find). */
+mark.hl {
+  background: #ffe375; color: inherit; border-radius: 2px;
+  box-shadow: 0 0 0 1px #e8c340;
+}
+mark.hl.current { background: #ffab2e; box-shadow: 0 0 0 2px #b86e00; }
 .toolbar .btn { height: 28px; padding: 0 12px; font-size: 13px; }
 @media (max-width: 760px) {
   .titlebar { flex-wrap: wrap; }
@@ -138,6 +155,15 @@ table.records thead th {
   text-transform: uppercase; color: var(--ink-soft); font-weight: 600;
   text-align: left; padding: 8px 14px; border-bottom: 1px solid var(--rule-strong);
 }
+.th-split { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* A plain-text button: the header's monospaced capitals are for labels. */
+.th-action {
+  font-family: var(--sans); font-size: 12.5px; letter-spacing: 0; text-transform: none;
+  font-weight: 500; color: var(--ink-soft); background: none; border: 0; padding: 0;
+  text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
+}
+.th-action:hover { color: var(--ink); }
+.th-action:disabled { visibility: hidden; }
 table.records tbody tr { background: var(--card); }
 table.records tbody tr.spacer { background: transparent; height: 10px; }
 table.records tbody tr.spacer td { padding: 0; border: 0; }
@@ -285,7 +311,7 @@ td.decision { border-left: 1px solid var(--rule); }
   <div class="titlebar">
     <div class="brand">
       <span class="phase">PRESCREENING</span>
-      <p class="brand-title" title="Algorithmic management in IS research · 9 records · generated 2026-11-29 11:34"><strong>Algorithmic management in IS research</strong> · 9 records · generated 2026-11-29 11:34</p>
+      <p class="brand-title" title="Algorithmic management in IS research · 9 records · generated 2026-11-29 14:09"><strong>Algorithmic management in IS research</strong> · 9 records · generated 2026-11-29 14:09</p>
     </div>
     <div class="meter">
       <div class="meter-label"><span id="tally"></span><span id="warnings"></span></div>
@@ -301,10 +327,17 @@ td.decision { border-left: 1px solid var(--rule); }
       <option value="excluded">Excluded</option>
       <option value="needs-reason">Missing a reason</option>
     </select>
-    <input id="search" type="search" placeholder="Search key or title" aria-label="Search records">
+    <input id="search" type="search" placeholder="Filter by key or title" aria-label="Show only records matching">
+    <div class="toolbar-group" role="search" aria-label="Highlight">
+      <input id="highlight" type="search" placeholder="Highlight…" aria-label="Highlight text on the page"
+             aria-describedby="highlight-count" autocomplete="off">
+      <span class="hl-count" id="highlight-count" aria-live="polite"></span>
+      <button class="btn icon-btn" id="highlight-prev" type="button" title="Previous highlight (Shift+Enter)" aria-label="Previous highlight" disabled>&#9650;</button>
+      <button class="btn icon-btn" id="highlight-next" type="button" title="Next highlight (Enter)" aria-label="Next highlight" disabled>&#9660;</button>
+    </div>
     <div class="toolbar-actions">
       <button class="btn" id="reset" type="button">Restore loaded decisions</button>
-      <button class="btn btn-primary" id="download" type="button">Download decisions-prescreening.csv</button>
+      <button class="btn btn-primary" id="download" type="button" title="Saves decisions-prescreening.csv">Download decisions</button>
     </div>
   </div>
 </header>
@@ -312,14 +345,16 @@ td.decision { border-left: 1px solid var(--rule); }
   <span><kbd>j</kbd> <kbd>k</kbd> move</span>
   <span><kbd>i</kbd> include</span>
   <span><kbd>e</kbd> exclude</span>
-  <span><kbd>/</kbd> search</span>
+  <span><kbd>/</kbd> filter</span>
+  <span><kbd>h</kbd> highlight</span>
+  <span><kbd>a</kbd> expand/collapse abstracts</span>
   <span>Save the download to user-manual-data/decisions-prescreening.csv.</span>
 </div>
 <main>
   <table class="records">
     <colgroup><col class="col-spine"><col><col class="col-decision"></colgroup>
     <thead>
-      <tr><th scope="col">#</th><th scope="col">Record</th><th scope="col">Decision and reason</th></tr>
+      <tr><th scope="col">#</th><th scope="col"><div class="th-split"><span>Record</span><button class="th-action" id="abstracts" type="button" aria-pressed="false">Expand all abstracts</button></div></th><th scope="col">Decision and reason</th></tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
@@ -513,8 +548,8 @@ function buildRow(record, index) {
   if (more) {
     more.addEventListener("click", () => {
       const paragraph = record_cell.querySelector(".abstract");
-      const clamped = paragraph.classList.toggle("clamped");
-      more.textContent = clamped ? "Show full abstract" : "Hide abstract";
+      setAbstractOpen(row, paragraph.classList.contains("clamped"));
+      updateAbstractsButton();
     });
   }
   row.querySelectorAll(".pick").forEach(button => {
@@ -674,6 +709,7 @@ function applyFilter() {
     if (show) visible += 1;
   });
   document.getElementById("empty").hidden = visible > 0;
+  updateHighlightCount();  // the filter changes which highlights can be reached
 }
 
 /* ---------- keyboard ---------- */
@@ -705,7 +741,178 @@ document.addEventListener("keydown", event => {
   else if (event.key === "i" && focusedIndex >= 0) { setDecision(focusedIndex, "INCLUDE"); }
   else if (event.key === "e" && focusedIndex >= 0) { setDecision(focusedIndex, "EXCLUDE"); }
   else if (event.key === "/") { event.preventDefault(); document.getElementById("search").focus(); }
+  else if (event.key === "h") { event.preventDefault(); highlightInput.focus(); highlightInput.select(); }
+  else if (event.key === "a") { toggleAllAbstracts(); }
 });
+
+/* ---------- abstracts ---------- */
+function setAbstractOpen(row, open) {
+  const paragraph = row.querySelector(".abstract:not(.empty)");
+  if (!paragraph) return;
+  paragraph.classList.toggle("clamped", !open);
+  updateMoreButton(row);
+}
+function updateMoreButton(row) {
+  const paragraph = row.querySelector(".abstract:not(.empty)");
+  const more = row.querySelector(".more");
+  if (!paragraph || !more) return;
+  if (!paragraph.classList.contains("clamped")) { more.textContent = "Hide abstract"; return; }
+  // A collapsed abstract can hide highlights, so say how many are out of view.
+  // Without layout (as in tests) every highlight counts as hidden.
+  const box = paragraph.getBoundingClientRect();
+  const marks = [...paragraph.querySelectorAll("mark.hl")].filter(mark =>
+    !box.height || mark.getBoundingClientRect().bottom > box.bottom + 1).length;
+  more.textContent = "Show full abstract"
+    + (marks ? ` · ${marks} hidden highlight${marks === 1 ? "" : "s"}` : "");
+}
+function anyAbstractCollapsed() {
+  return Boolean(document.querySelector("#rows .abstract.clamped"));
+}
+function updateAbstractsButton() {
+  const button = document.getElementById("abstracts");
+  const collapsed = anyAbstractCollapsed();
+  // The button expands everything while anything is collapsed, so a mix of
+  // open and closed abstracts always has one obvious next step.
+  button.textContent = collapsed ? "Expand all abstracts" : "Collapse all abstracts";
+  button.setAttribute("aria-pressed", String(!collapsed));
+  button.disabled = !document.querySelector("#rows .abstract:not(.empty)");
+}
+function toggleAllAbstracts() {
+  const open = anyAbstractCollapsed();
+  rowElements.forEach(row => setAbstractOpen(row, open));
+  updateAbstractsButton();
+  toast(open ? "All abstracts expanded" : "All abstracts collapsed");
+}
+document.getElementById("abstracts").addEventListener("click", toggleAllAbstracts);
+
+/* ---------- highlight ---------- */
+/* Wraps every case-insensitive match of the typed text in <mark>, across the
+   key, citation and abstract of every record. Unlike the filter box it hides
+   nothing. Text typed into form fields (reasons, quotes) can't be marked up. */
+const HIGHLIGHT_MIN = 2;
+const highlightInput = document.getElementById("highlight");
+let highlightMarks = [];
+let currentMark = -1;
+let highlightTimer = null;
+
+function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+// Each element is saved before it is marked up and restored wholesale, which is
+// exact by construction and much faster than unwrapping thousands of marks.
+// (These elements hold no event listeners; the "Show full abstract" button is
+// a sibling, not a child.)
+const unmarked = new Map();
+function clearHighlights() {
+  unmarked.forEach((html, element) => { element.innerHTML = html; });
+  unmarked.clear();
+  highlightMarks = [];
+  currentMark = -1;
+}
+function markText(root, pattern) {
+  pattern.lastIndex = 0;
+  if (!pattern.test(root.textContent)) return;
+  unmarked.set(root, root.innerHTML);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(node => {
+    const text = node.nodeValue;
+    pattern.lastIndex = 0;
+    if (!pattern.test(text)) return;
+    pattern.lastIndex = 0;
+    const fragment = document.createDocumentFragment();
+    let last = 0, match;
+    while ((match = pattern.exec(text))) {
+      if (match.index > last) fragment.append(text.slice(last, match.index));
+      const mark = document.createElement("mark");
+      mark.className = "hl";
+      mark.textContent = match[0];
+      fragment.append(mark);
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) fragment.append(text.slice(last));
+    node.replaceWith(fragment);
+  });
+}
+function applyHighlight() {
+  clearTimeout(highlightTimer);
+  highlightTimer = null;
+  clearHighlights();
+  const term = highlightInput.value.trim();
+  if (term.length >= HIGHLIGHT_MIN) {
+    const pattern = new RegExp(escapeRegExp(term), "gi");
+    rowElements.forEach(row => {
+      row.querySelectorAll(".key, .citation, .abstract:not(.empty)")
+        .forEach(element => markText(element, pattern));
+    });
+    highlightMarks = [...document.querySelectorAll("#rows mark.hl")];
+  }
+  rowElements.forEach(updateMoreButton);
+  updateHighlightCount();
+}
+function visibleMarks() {
+  return highlightMarks.filter(mark => !mark.closest("tr.hidden"));
+}
+function updateHighlightCount() {
+  const label = document.getElementById("highlight-count");
+  const term = highlightInput.value.trim();
+  const marks = visibleMarks();
+  const current = marks.indexOf(highlightMarks[currentMark]);
+  const rowsHit = new Set(marks.map(mark => mark.closest("tr.row"))).size;
+  let detail = "";
+  if (!term) label.textContent = "";
+  else if (term.length < HIGHLIGHT_MIN) {
+    label.textContent = `${HIGHLIGHT_MIN}+ letters`;
+    detail = `Type at least ${HIGHLIGHT_MIN} letters to highlight`;
+  } else if (!marks.length) {
+    label.textContent = highlightMarks.length ? "none shown" : "no matches";
+    if (highlightMarks.length) detail = "Every match is in a record the filter hides";
+  } else {
+    label.textContent = current >= 0 ? `${current + 1} of ${marks.length}`
+      : `${marks.length} match${marks.length === 1 ? "" : "es"}`;
+    detail = `${marks.length} match${marks.length === 1 ? "" : "es"} in ${rowsHit} `
+      + `record${rowsHit === 1 ? "" : "s"}`;
+    if (marks.length < highlightMarks.length)
+      detail += ` (${highlightMarks.length - marks.length} more in records the filter hides)`;
+  }
+  label.title = detail;
+  document.getElementById("highlight-prev").disabled = !marks.length;
+  document.getElementById("highlight-next").disabled = !marks.length;
+}
+function stepHighlight(direction) {
+  if (highlightTimer) applyHighlight();
+  const marks = visibleMarks();
+  if (!marks.length) return;
+  const position = marks.indexOf(highlightMarks[currentMark]);
+  const next = position === -1
+    ? (direction > 0 ? 0 : marks.length - 1)
+    : (position + direction + marks.length) % marks.length;
+  if (currentMark >= 0) highlightMarks[currentMark].classList.remove("current");
+  const mark = marks[next];
+  currentMark = highlightMarks.indexOf(mark);
+  mark.classList.add("current");
+  const row = mark.closest("tr.row");
+  if (mark.closest(".abstract.clamped")) { setAbstractOpen(row, true); updateAbstractsButton(); }
+  setFocus(Number(row.dataset.index), false);
+  if (mark.scrollIntoView) mark.scrollIntoView({ block: "center", behavior: "smooth" });
+  updateHighlightCount();
+}
+highlightInput.addEventListener("input", () => {
+  clearTimeout(highlightTimer);
+  // Short pause while typing, so a long page isn't re-marked on every key.
+  highlightTimer = setTimeout(applyHighlight, 160);
+});
+highlightInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") { event.preventDefault(); stepHighlight(event.shiftKey ? -1 : 1); }
+  else if (event.key === "Escape") {
+    event.preventDefault();
+    highlightInput.value = "";
+    applyHighlight();
+    highlightInput.blur();
+  }
+});
+highlightInput.addEventListener("search", applyHighlight);  // the search field's own clear button
+document.getElementById("highlight-next").addEventListener("click", () => stepHighlight(1));
+document.getElementById("highlight-prev").addEventListener("click", () => stepHighlight(-1));
 
 /* ---------- download ---------- */
 function csvCell(value) {
@@ -813,6 +1020,7 @@ RECORDS.forEach((_, index) => refreshRow(index));
 booting = false;
 updateHeader();
 applyFilter();
+updateAbstractsButton();
 layout();
 </script>
 </body>

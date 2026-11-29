@@ -93,9 +93,21 @@ corpus.
 ## Working in the screening interfaces
 
 `j`/`k` move between records, `i` includes, `e` excludes, `/` jumps to the
-search box. The header has two bars: the top one shows the review, the tally
-and a tick strip that maps the whole review (click any tick to jump there), and
-the slim toolbar under it holds the filter, the search box and the buttons. The
+filter box, `h` to the highlight box, and `a` expands or collapses every
+abstract. The header has two bars: the top one shows the review, the tally and
+a tick strip that maps the whole review (click any tick to jump there), and the
+slim toolbar under it holds the filter, the highlight box and the buttons.
+
+The two text boxes do different jobs. The filter box hides every record whose
+key or title doesn't match. The highlight box hides nothing: it marks every
+occurrence of what you type (two letters or more, ignoring case) in the keys,
+citations and abstracts, and shows how many there are. `Enter` and
+`Shift+Enter` (or the arrows) move to the next and previous match, opening a
+collapsed abstract if the match is inside it, and `Escape` clears it. A
+collapsed abstract with matches out of view says how many on its "Show full
+abstract" link. Text you type into reasons and quotes isn't highlighted. The
+"Expand all abstracts" link in the Record column header opens every abstract,
+and collapses them all again once they are all open. The
 rail down the left edge of each record fills in as you decide. With very many
 records the ticks get thinner than a pixel and run together into bands, but the
 strip always fits its bar. Exclusion reasons you have already used are offered as suggestions while

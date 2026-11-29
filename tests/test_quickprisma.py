@@ -594,10 +594,18 @@ class TestScreeningPageLayout(unittest.TestCase):
             toolbar = masthead[masthead.index('class="toolbar"'):]
             self.assertIn('id="spark"', titlebar)
             self.assertIn('id="tally"', titlebar)
-            for control in ('id="filter"', 'id="search"', 'id="reset"', 'id="download"'):
+            for control in ('id="filter"', 'id="search"', 'id="highlight"',
+                            'id="highlight-prev"', 'id="highlight-next"',
+                            'id="reset"', 'id="download"'):
                 self.assertIn(control, toolbar)
                 self.assertNotIn(control, titlebar)
             self.assertNotIn('id="spark"', toolbar)
+
+    def test_the_abstracts_toggle_is_in_the_sticky_record_header(self):
+        page = self.render()
+        thead = page[page.index("<thead>"):page.index("</thead>")]
+        self.assertIn('id="abstracts"', thead)
+        self.assertEqual(page.count('id="abstracts"'), 1)
 
     def test_the_strip_cannot_outgrow_its_box(self):
         page = self.render()
