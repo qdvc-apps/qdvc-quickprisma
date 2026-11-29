@@ -15,7 +15,7 @@ from .decisions import (NOT_RETRIEVED_REASON, apply_quotes_bundle, read_all_quot
                         read_decisions)
 from .html_ui import render_page
 from .names import sanitise_filename
-from .records import (PipelineStop, Record, assign_keys, bib_files, collect_entries,
+from .records import (PipelineStop, Record, assign_keys, collect_entries, input_files,
                       deduplicate)
 from .report import render_report
 from .workspace import Workspace
@@ -58,10 +58,10 @@ def _write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
 
 def build_pipeline(workspace: Workspace, log: Logger) -> list[Record]:
     """Parse, deduplicate and key every record. Raises PipelineStop if blocked."""
-    files = bib_files(workspace)
+    files = input_files(workspace)
     if not files:
         raise PipelineStop(
-            "No .bib files found",
+            "No .bib or .refer.txt files found",
             [f"Looked in {workspace.databases_dir}",
              f"        and {workspace.other_dir}",
              "",
@@ -69,12 +69,12 @@ def build_pipeline(workspace: Workspace, log: Logger) -> list[Record]:
              "found by other means (backward/forward citation searching, registers,",
              "colleagues) into other/, then run this action again."],
             workspace.ingest_dir)
-    log(f"Reading {len(files)} bibtex {'file' if len(files) == 1 else 'files'}...")
-    entries = collect_entries(workspace)
+    log(f"Reading {len(files)} {'file' if len(files) == 1 else 'files'}...")
+    entries = collect_entries(workspace, log)
     if not entries:
-        raise PipelineStop("The .bib files contain no entries",
+        raise PipelineStop("The input files contain no entries",
                            ["Every file parsed, but no @article/@inproceedings/... "
-                            "entries were found."], workspace.ingest_dir)
+                            "entries or REFER records were found."], workspace.ingest_dir)
     records = deduplicate(entries)
     abbreviations = AbbreviationTable.load(workspace.abbreviations_csv)
     duplicates = sum(1 for record in records if record.status == "duplicate")

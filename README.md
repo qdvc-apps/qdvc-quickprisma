@@ -1,6 +1,6 @@
 # quickprisma
 
-Turns a pile of `.bib` exports into a PRISMA 2020 flow diagram, by way of two
+Turns a pile of `.bib` (and REFER) exports into a PRISMA 2020 flow diagram, by way of two
 offline screening interfaces that you drive in a browser. Every decision you
 make lands in a CSV or YAML file under `user-manual-data/`, so the whole review
 is plain text and diffable — you can screen over many sittings and commit as you
@@ -47,7 +47,7 @@ sources:
     citation-chasing.bib: Backward and forward citation searching
 ```
 
-`sources.labels` gives each `.bib` file a display name for the identification
+`sources.labels` gives each input file a display name for the identification
 box of the chart and the report table. Key by file name or by folder and file
 name, case-insensitively; unlisted files keep their file name. Two files sharing
 one label are added together and reported as a single line, which is what you
@@ -64,7 +64,7 @@ Move with `↑`/`↓` (or `j`/`k`), jump with `1`–`4`, run with `ENTER`, quit 
 
 ## The four steps
 
-**1. Ingest → Prescreening.** Parses every `.bib` file, removes duplicates,
+**1. Ingest → Prescreening.** Parses every `.bib` and `.refer.txt` file, removes duplicates,
 normalises the keys, and writes `LOG_ingest.csv` (the fate of every entry in
 every file), `ui-prescreening.html` and `ui-prescreening.underlying_data.csv`.
 Open the HTML, include or exclude each record with a reason, then use the
@@ -113,6 +113,45 @@ intact and keep all their fields. Quoted values, `@string` macros, `#`
 concatenation, `@comment` blocks, mixed-case field names, and UTF-8, Latin-1 or
 BOM-prefixed files are all handled. Original keys are recorded verbatim in
 `LOG_ingest.csv` and in the report; only normalised keys are used for filenames.
+
+## REFER exports
+
+Some search engines export in REFER, the line-tagged format of the Unix `refer`
+tool that EndNote's "tagged" export also follows (`%T Title`, `%A Author`, one
+field per line). Name such files `*.refer.txt` and put them beside the `.bib`
+files; they are deduplicated, keyed and screened exactly like BibTeX entries,
+and go on to retrieval as ordinary single-entry `.bib` files. A file with that
+name that doesn't look like REFER (its first non-blank line doesn't start with
+`%` and a tag) stops the run rather than being skipped, so no search results go
+missing from the chart. Other `.txt` files are ignored.
+
+The reader follows the groff `refer(1)` manual and groff's own reader, not the
+habits of particular exporters:
+
+- Records are separated by blank lines, and fields may come in any order. A
+  `%0` line (EndNote's reference type) is an ordinary field and never starts a
+  record.
+- A line that doesn't start with `%` continues the field above it, so long
+  abstracts wrapped over several lines are read whole.
+- A repeated `%A` or `%E` adds another author or editor; any other repeated field
+  replaces the earlier one, as the manual says. Empty fields are ignored.
+- Names may be written `Jane Roe` or `Roe, Jane`; a suffix follows a comma
+  (`Martin Luther King, Jr.`). Editors given as `%A` with `, (eds.)` on the
+  last one become editors.
+- `%T` title, `%J` journal, `%B` book or proceedings title, `%D` date, `%V`
+  volume, `%N` issue, `%P` pages, `%I` publisher, `%C` place, `%K` keywords,
+  `%X` abstract, `%Q` institutional author. Of the tags EndNote adds, `%0`
+  (type), `%U` (URL), `%@` (ISSN or ISBN), `%8` (date), `%7` (edition) and `%Z`
+  (notes) are read too.
+- `%R` is a report number in classic REFER but the DOI in EndNote exports, and
+  `%G` can hold either. A value counts as a DOI only if it is shaped like one
+  (`10.1234/…`), which a report number can't be, so both kinds of file are read
+  correctly and DOIs still match duplicates in the `.bib` files.
+
+REFER has no citation keys, so `LOG_ingest.csv` and the report identify each
+record by its position, such as `record 3 (line 17)`. Lines the format gives no
+meaning to (text before a record's first field) are skipped and listed in the
+ingest output by line number.
 
 ## Bibtex key conventions
 

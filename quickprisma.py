@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""quickprisma — produce a PRISMA flowchart for a literature review from .bib files.
+"""quickprisma — produce a PRISMA flowchart for a literature review from .bib
+and REFER (.refer.txt) files.
 
 Run `quickprisma.py /path/to/workspace` for the menu, or add
 `--action ingest|retrieval|screening|report` to drive a single step from a
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from quickprisma.actions import (action_ingest, action_report, action_retrieval,
                                  action_screening)
-from quickprisma.records import PipelineStop
+from quickprisma.records import PipelineStop, input_files
 from quickprisma.workspace import (Workspace, WorkspaceError,
                                    legacy_launcher_configs, open_workspace)
 
@@ -58,10 +59,9 @@ def _status(workspace: Workspace) -> dict[str, str]:
     def count(directory: Path, pattern: str) -> int:
         return len(list(directory.glob(pattern))) if directory.exists() else 0
 
-    bib_in = (count(workspace.databases_dir, "*.bib")
-              + count(workspace.other_dir, "*.bib"))
+    waiting = len(input_files(workspace))
     return {
-        "ingest": f"{bib_in} .bib file(s) waiting in 01-ready-for-ingesting",
+        "ingest": f"{waiting} .bib / .refer.txt file(s) waiting in 01-ready-for-ingesting",
         "retrieval": ("prescreening decisions saved"
                       if workspace.decisions_prescreening_csv.exists()
                       else "no decisions-prescreening.csv yet"),

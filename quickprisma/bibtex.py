@@ -48,6 +48,7 @@ _SYMBOL_COMMANDS = {
     "textendash": "–", "textemdash": "—", "ldots": "…", "dots": "…",
     "textregistered": "®", "textcopyright": "©", "texttrademark": "™",
     "textdegree": "°", "textbackslash": "\\", "textasciitilde": "~",
+    "textbraceleft": "{", "textbraceright": "}",
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "mu": "μ",
     "sigma": "σ", "pi": "π", "times": "×", "leq": "≤", "geq": "≥",
 }

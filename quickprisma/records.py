@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .abbrev import AbbreviationTable
 from .bibtex import BibEntry, fold_to_ascii, parse_file
+from . import refer
 from .names import author_stem, build_key
 from .workspace import Workspace
 
@@ -93,23 +94,54 @@ def _record_id(entry: BibEntry, taken: set[str]) -> str:
     raise RuntimeError("could not allocate a unique record id")
 
 
-def bib_files(workspace: Workspace) -> list[tuple[Path, str]]:
-    """All .bib files, databases first, alphabetical within each group."""
+def input_files(workspace: Workspace) -> list[tuple[Path, str]]:
+    """All .bib and .refer.txt files, databases first, alphabetical within each."""
     found: list[tuple[Path, str]] = []
     for directory, group in ((workspace.databases_dir, "databases"),
                              (workspace.other_dir, "other")):
         if not directory.exists():
             continue
-        for path in sorted(directory.rglob("*.bib")):
+        # .bib files are found exactly as before (the glob follows the
+        # platform's case rules); .refer.txt is matched case-insensitively.
+        paths = set(directory.rglob("*.bib"))
+        paths.update(path for path in directory.rglob("*")
+                     if path.is_file() and refer.is_refer_path(path))
+        for path in sorted(paths):
             found.append((path, group))
     return found
 
 
-def collect_entries(workspace: Workspace) -> list[BibEntry]:
+def collect_entries(workspace: Workspace, log=None) -> list[BibEntry]:
     entries: list[BibEntry] = []
-    for path, group in bib_files(workspace):
-        entries.extend(parse_file(path, source_group=group,
-                                  start_order=len(entries)))
+    for path, group in input_files(workspace):
+        if not refer.is_refer_path(path):
+            entries.extend(parse_file(path, source_group=group,
+                                      start_order=len(entries)))
+            continue
+        try:
+            found, parsed = refer.parse_file(path, source_group=group,
+                                             start_order=len(entries))
+        except refer.ReferFormatError as problem:
+            raise PipelineStop(
+                f"{path.name} doesn't look like a REFER file",
+                [f"Files named *{refer.REFER_SUFFIX} are read as REFER (refer/EndNote",
+                 "tagged) exports, where every record is a run of lines such as",
+                 "'%T Title' and '%A Author', separated by blank lines.",
+                 "",
+                 f"In {path.name}, {problem}.",
+                 "",
+                 "If it's a REFER export with extra text at the top, remove that text.",
+                 f"If it isn't REFER, rename it so it doesn't end in {refer.REFER_SUFFIX}."],
+                path) from None
+        entries.extend(found)
+        if log is not None:
+            log(f"  {path.name}: read as REFER, {len(found)} "
+                f"record{'' if len(found) == 1 else 's'}")
+            if parsed.ignored_lines:
+                shown = ", ".join(str(number) for number, _ in parsed.ignored_lines[:8])
+                more = len(parsed.ignored_lines) - 8
+                log(f"    skipped {len(parsed.ignored_lines)} line(s) that aren't part of "
+                    f"any field: line {shown}" + (f" and {more} more" if more > 0 else ""))
     return entries
 
 

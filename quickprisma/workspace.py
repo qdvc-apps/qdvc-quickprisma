@@ -31,14 +31,15 @@ review:
   other_label: Other sources
 
 sources:
-  # Display labels for the .bib files in 01-ready-for-ingesting/, used in the
-  # PRISMA chart and the report so that the boxes read nicely. Key by file name
-  # (scopus.bib) or by folder and file name (databases/scopus.bib). Files you do
-  # not list keep their file name. Two files sharing a label are added together
-  # and reported as one line.
+  # Display labels for the .bib and .refer.txt files in 01-ready-for-ingesting/,
+  # used in the PRISMA chart and the report so that the boxes read nicely. Key
+  # by file name (scopus.bib) or by folder and file name (databases/scopus.bib).
+  # Files you do not list keep their file name. Two files sharing a label are
+  # added together and reported as one line.
   labels:
     # scopus.bib: Scopus
     # wos.bib: Web of Science
+    # some-engine.refer.txt: Some search engine
     # databases/ebsco.bib: EBSCO Business Source Complete
     # citation-chasing.bib: Backward and forward citation searching
 """
